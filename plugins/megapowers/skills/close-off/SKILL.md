@@ -21,17 +21,17 @@ skip steps 2 to 4, and never say the session is ready.
 ## 2. Record the learnings
 
 Write what this session taught that a later session needs into the project's
-learning surface: instruction files, learning log, or native memory. Choose the
-narrowest existing target, cite this session's direct observations, and
+learning surface: instruction files, learning log, or native memory. Use the
+narrowest target, cite this session's direct observations, and
 revalidate facts that can change. Invoking this skill approves lesson entries
 there, not a commit or push. Edit only lesson entries; keep durable, evidenced
-lessons, not session history. If there are none, or no surface exists, skip
+lessons, no history. If there are none, or no surface exists, skip
 this step and say so.
 
 ## 3. Clean up what this session created
 
 Remove only items this session created and recorded at creation (PID, ID, or
-path). Before signalling a PID, confirm this session started it. Targets:
+path). Before signalling a PID, confirm it is still the process this session started. Targets:
 
 - background processes, shells, local servers, and daemons;
 - subagents, orchestrator sessions, and agent workspaces it started;
@@ -40,7 +40,7 @@ path). Before signalling a PID, confirm this session started it. Targets:
   subagent, or process uses as its working directory; never their branches;
 - scratch files under `$TMPDIR` (skip when it is unset).
 
-If you cannot establish that no one uses a worktree as its working directory,
+If you cannot establish that no one uses a worktree as a working directory,
 leave it and say why. Read back each removal, and read session and workspace
 state back from the harness. Report an item as removed only after readback
 confirms it; a failed or missing readback means left, not removed. Never stop or delete anything this session did not create, anything holding
