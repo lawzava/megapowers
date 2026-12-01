@@ -4,11 +4,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOpenCodeTriggerSupport(t *testing.T) {
@@ -163,5 +165,58 @@ func TestOpenCodeTriggerSupport(t *testing.T) {
 	}
 	if _, err := resolveOpenCodeTriggerEffort("claude-agent/opus", "high"); err == nil {
 		t.Fatal("accepted conflicting --effort high against unsuffixed provider-default model")
+	}
+}
+
+func TestOpenCodePublishedRowsUsePortableModelID(t *testing.T) {
+	root, err := locateRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := loadCatalog(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	cases := casesFile{
+		SchemaVersion: "1",
+		Cases: []probeCase{{
+			ID:         "work-sync-portable-model",
+			Kind:       "verbatim",
+			Expected:   "work-sync",
+			Prompt:     "Catch me up across live threads.",
+			Provenance: "unit test",
+		}},
+	}
+	var gates gatesFile
+	gates.SchemaVersion = "1"
+	gates.Mode = "report"
+	gates.Acceptance.MinimumReps = 1
+	gates.Acceptance.DefaultMinRecall = 0.6
+	gates.Acceptance.DefaultMaxFalseSelectionRate = 0.34
+	opts := runOptions{
+		Harness:      "opencode",
+		Model:        "openai/gpt-6.2-sol-fast#high",
+		Effort:       "high",
+		Repo:         root,
+		Out:          out,
+		TempRoot:     t.TempDir(),
+		Timestamp:    time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC),
+		Reps:         1,
+		ActorTimeout: time.Minute,
+		BrokerHash:   "sha256:" + strings.Repeat("a", 64),
+	}
+	rows, _, err := executeStudy(context.Background(), cases, gates, catalog, opts, scriptedActor{
+		events:    map[string][]actorEvent{"work-sync-portable-model": {{Kind: "skill_selected", Path: "work-sync", RC: 0, Step: 1}}},
+		responses: map[string]string{"work-sync-portable-model": "Summary ready."},
+	})
+	if err != nil {
+		t.Fatalf("executeStudy failed: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Harness.Model != "openai/gpt-6.2-sol-fast-high" {
+		t.Fatalf("published row harness.model = %q, want openai/gpt-6.2-sol-fast-high", rows[0].Harness.Model)
+	}
+	if err := strictScore(root, filepath.Join(out, "publish", "results.jsonl")); err != nil {
+		t.Fatalf("strictScore rejected published OpenCode trigger-recall row: %v", err)
 	}
 }

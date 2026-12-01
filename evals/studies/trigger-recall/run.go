@@ -988,7 +988,7 @@ func executeStudy(ctx context.Context, cases casesFile, gates gatesFile, catalog
 				RunID:         fmt.Sprintf("%s-%s", c.ID, blockID),
 				BlockID:       blockID,
 				Arm:           "treatment",
-				Harness:       harnessIdentity{Name: opts.Harness, CLIVersion: portableIdentifier(cliVersion), Model: opts.Model, Effort: opts.Effort},
+				Harness:       harnessIdentity{Name: opts.Harness, CLIVersion: portableIdentifier(cliVersion), Model: portableIdentifier(opts.Model), Effort: portableIdentifier(opts.Effort)},
 				Source:        sourceIdentity{Repository: "megapowers", Revision: revision},
 				PromptHash:    hashBytes([]byte(c.Prompt)),
 				FixtureHash:   hashFixture(c.Files),
