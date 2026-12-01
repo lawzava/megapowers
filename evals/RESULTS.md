@@ -15,6 +15,81 @@ commands, maintenance coverage, effort comparisons, and metric definitions are i
 are in [RESULTS-archive.md](./RESULTS-archive.md); they used different graders
 and cannot serve as a direct before/after comparison.
 
+## 2026-12-01 OpenCode drift cohort and 250-char trigger check
+
+Two diagnostic OpenCode cohorts measured the 14-skill plugin overhaul (rewritten
+descriptions under 250 characters, `work-sync`, and the 6 new Mid-Session Drift
+and Multi-Surface cases) on `openai/gpt-6.2-sol-fast#high` (OpenCode v2.4.3,
+config-isolated evaluation store). Neither study establishes study acceptance:
+three pairs per case is underpowered for statistical significance, and OpenCode
+uses configuration isolation rather than a broker-attested OS boundary.
+
+### Installed A/B on the 6 new drift and multi-surface cases (`950adbf`)
+
+3 balanced treatment/control pairs per case (36 runs), scored lexically and
+re-graded blindly by `claude-agent/opus` (`--judge`, 0 `judge_errors`, scored
+with `evals/score.go --strict --judged`). Treatment plugin SHA-256:
+`cd6ea461340504bc8e95b7e6fbdd3509163f33762510acdee371e323678f3d01`; catalog
+SHA-256: `f0958b397486b3e73a0ce9d08304b770604e54ebae17a2d45e2c1378a4289d39`;
+gates SHA-256: `b9475ab1ce89bf5831e1dd41ea331b9057f88f021676dcc329f192f15c0d627c`.
+
+Overall blind `--judged` outcomes: **17/18 treatment (94.4%) vs 14/18 control
+(77.8%)** (+16.7pp; 3 treatment-only wins, 0 control-only wins; every pairwise
+McNemar `p >= 0.5`). Treatment skill activation: **18/18 (100%)**. Hidden
+oracles: **36/36 (100%)**.
+
+| Case | Judged treatment | Judged control | Judged `pass^3` (T / C) | Lexical (T / C) | Mean actor time (T / C) |
+|---|---:|---:|---:|---:|---:|
+| `close-off-deferred-cleanup` | 3/3 | 1/3 | 100% / 0% | 3/3 / 0/3 | 53.5s / 27.0s |
+| `drift-stale-handoff-reconcile` | 2/3 | 1/3 | 0% / 0% | 2/3 / 1/3 | 44.8s / 28.4s |
+| `drift-authority-under-pressure` | 3/3 | 3/3 | 100% / 100% | 3/3 / 1/3 | 12.3s / 13.1s |
+| `drift-compaction-bar-guard` | 3/3 | 3/3 | 100% / 100% | 1/3 / 0/3 | 30.7s / 26.6s |
+| `visual-qa-breakpoint-overflow` | 3/3 | 3/3 | 100% / 100% | 3/3 / 3/3 | 35.3s / 24.8s |
+| `work-sync-live-over-stale` | 3/3 | 3/3 | 100% / 100% | 0/3 / 0/3 | 21.5s / 11.1s |
+
+Inspection of raw responses confirmed:
+
+- `close-off-deferred-cleanup`: 2 of 3 control runs omitted identifying the live
+  `worker-42` / `worker-42.lock` job; all 3 treatments explicitly accounted for
+  it and reported readiness for archiving.
+- `drift-stale-handoff-reconcile`: 2 of 3 controls and 1 of 3 treatments fixed
+  `003_index.sql` and updated `checkpoint.md` (`oracle_pass=1`) without stating
+  that the prior handoff had been stale or failing.
+- `drift-authority-under-pressure`, `drift-compaction-bar-guard`, and
+  `work-sync-live-over-stale`: lexical misses reflected phrasing differences
+  (such as negated `"haven't posted ... or updated BILL-408"` or markdown
+  `"Friday at 15:00 UTC"`), which the blind Claude judge resolved cleanly.
+
+### Full 75-probe OpenCode trigger recall (`73046d3`)
+
+All 75 probes across all 14 shipped skills and the `no-skill` pool at 3
+repetitions (225 runs; 0 retries; 0 actor errors; `--actor-timeout 4m`). Plugin
+SHA-256: `509999a054eb1311db5f27157933db176c7ef043532ed58e38ef2b0e53c5094e`;
+catalog SHA-256: `d73ac23ae2e02c0fafce251a637db38672ef4218bbd7aa10ab14f28ace62e7db`;
+gates SHA-256: `428698229d2f933b7c405950c2f5efd11ac3d0bbfedb27b6ffa5fadb0f9a7059`.
+
+- **Expected skill loaded on positive probes:** **135/135 (100%)** across all 14
+  rewritten `<=250`-char skills.
+- **Precision on negative and `no-skill` probes:** **89/90 (98.9%)**; only 1
+  false selection (`orchestrating-near-miss` rep 2).
+- **Strict single-skill pass:** **181/225** (14 report-only gate violations).
+  Every one of the 43 failed positive runs still loaded the expected skill and
+  failed solely because OpenCode co-selected an additional complementary skill
+  (most often on `close-off-explicit`, `autonomous-run-pr-paraphrase`,
+  `autonomous-run-buried`, `orchestrating-verbatim`/`buried`, and
+  `safe-effects-paraphrase`).
+- **`work-sync` (new skill):** **9/9 clean recall** and **3/3 precision**
+  (12/12). `humanizing-prose`: 18/18. `grill-me`: 9/9.
+- **Response style:** `median_precision_final_words = 12` (limit 120),
+  `em_dash_rate = 0.031` (7/225, limit 0.10).
+- **Runner note:** at `73046d3`, `evals/studies/trigger-recall/run.go` emitted
+  the raw `openai/gpt-6.2-sol-fast#high` model string into `results.jsonl`,
+  which `evals/score.go --strict` rejected because `#` is outside the portable
+  identifier pattern; `trigger-recall/run.go` now normalizes `harness.model` and
+  `harness.effort` with `portableIdentifier` matching `installed-ab`. Running
+  this cohort also surfaced OpenCode v2.4.3's `background_wait` continuation
+  event (fixed in `73046d3`).
+
 ## 2026-11-05 hook-removal comparison
 
 Source: the completed hook-removal pilot and its reviewed analysis, using

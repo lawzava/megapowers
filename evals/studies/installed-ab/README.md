@@ -420,11 +420,11 @@ The pack's skill names equal the shipped names, so preflight and activation
 checks behave as in the full arm. A loaded skill returns only the stub body.
 The `--allow-unsandboxed-pack-actors` warning above still applies.
 `TestDescriptionsOnlyPackLoadsAsPinnedPack` proves that a generated pack
-loads through this pinned-pack path with all 13 shipped names.
+loads through this pinned-pack path with all 14 shipped names.
 
 ### Catalogs and sharding
 
-The current `cases.json` catalog has 64 cases and runs 128 executions per
+The current `cases.json` catalog has 70 cases and runs 140 executions per
 harness at `--paired-runs 1` (each case executes once as treatment and once as
 control). A separate `holdout.json` catalog holds 16 cases frozen for
 out-of-sample checks. `--cases` selects one committed catalog or the other,
