@@ -25,6 +25,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -78,8 +79,13 @@ type casesFile struct {
 
 // Explicit invocation syntax belongs to the harness, not the corpus.
 func promptForHarness(c probeCase, harness string) string {
-	if c.Kind == "explicit" && harness == "claude" {
-		return strings.ReplaceAll(c.Prompt, "$megapowers:", "/megapowers:")
+	if c.Kind == "explicit" {
+		switch harness {
+		case "claude":
+			return strings.ReplaceAll(c.Prompt, "$megapowers:", "/megapowers:")
+		case "opencode":
+			return strings.ReplaceAll(c.Prompt, "$megapowers:", "")
+		}
 	}
 	return c.Prompt
 }
@@ -347,7 +353,7 @@ func main() {
 	}
 	harnesses := []string{*harness}
 	if *validateConfig && *harness == "" {
-		harnesses = []string{"claude", "codex"}
+		harnesses = []string{"claude", "codex", "opencode"}
 	}
 	for _, name := range harnesses {
 		userInvokedOnly, err := loadUserInvokedOnlySkills(root, catalog, name)
@@ -368,8 +374,8 @@ func main() {
 	if !*credentialed {
 		fatal(errors.New("--run requires explicit --credentialed acknowledgement"))
 	}
-	if *harness != "claude" && *harness != "codex" {
-		fatal(errors.New("--harness must be claude or codex"))
+	if *harness != "claude" && *harness != "codex" && *harness != "opencode" {
+		fatal(errors.New("--harness must be claude, codex, or opencode"))
 	}
 	if *model == "" || *effort == "" {
 		fatal(errors.New("--model and --effort must be exact identities"))
@@ -380,16 +386,48 @@ func main() {
 	if *reps < 1 {
 		fatal(errors.New("--reps must be at least 1"))
 	}
-	verifiedBrokerHash, err := validateBroker(*broker, *brokerHash, root, *out)
-	if err != nil {
-		fatal(err)
-	}
 	selected := filterCases(cases, *filter)
 	if len(selected.Cases) == 0 {
 		fatal(fmt.Errorf("--filter %q matches no cases", *filter))
 	}
+	var subject actor
+	var verifiedBrokerHash string
+	if *harness == "opencode" {
+		if *broker != "" || *brokerHash != "" {
+			fatal(errors.New("OpenCode trigger-recall uses standalone config isolation, not --sandbox-broker"))
+		}
+		explicitEffort := ""
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "effort" {
+				explicitEffort = *effort
+			}
+		})
+		resolvedEffort, err := resolveOpenCodeTriggerEffort(*model, explicitEffort)
+		if err != nil {
+			fatal(err)
+		}
+		*effort = resolvedEffort
+		owner, err := os.UserHomeDir()
+		if err != nil {
+			fatal(err)
+		}
+		binary := filepath.Join(owner, ".opencode", "bin", "opencode")
+		rawBin, err := os.ReadFile(binary)
+		if err != nil {
+			fatal(err)
+		}
+		sum := sha256.Sum256(rawBin)
+		verifiedBrokerHash = "sha256:" + hex.EncodeToString(sum[:])
+		subject = openCodeTriggerActor{Path: binary, OwnerHome: owner}
+	} else {
+		var err error
+		verifiedBrokerHash, err = validateBroker(*broker, *brokerHash, root, *out)
+		if err != nil {
+			fatal(err)
+		}
+		subject = brokerActor{Path: *broker, ExpectedHash: verifiedBrokerHash}
+	}
 	options := runOptions{Harness: *harness, Model: *model, Effort: *effort, Repo: root, Out: *out, Timestamp: time.Now().UTC(), Reps: *reps, ActorTimeout: *actorTimeout, BrokerHash: verifiedBrokerHash}
-	subject := brokerActor{Path: *broker, ExpectedHash: verifiedBrokerHash}
 	_, manifest, err := executeStudy(context.Background(), selected, gates, catalog, options, subject)
 	if err != nil {
 		fatal(err)
@@ -457,8 +495,8 @@ var explicitRequestDescriptionPattern = regexp.MustCompile(`(?m)^description: ["
 // User-invoked-only skills stay in precision and explicit-invocation accounting.
 // Claude relies on description guidance, not an enforced invocation policy.
 func loadUserInvokedOnlySkills(root string, catalog map[string]bool, harness string) (map[string]bool, error) {
-	if harness != "claude" && harness != "codex" {
-		return nil, errors.New("--harness must be claude or codex")
+	if harness != "claude" && harness != "codex" && harness != "opencode" {
+		return nil, errors.New("--harness must be claude, codex, or opencode")
 	}
 	userInvokedOnly := make(map[string]bool)
 	for name := range catalog {
@@ -467,7 +505,7 @@ func loadUserInvokedOnlySkills(root string, catalog map[string]bool, harness str
 		if err != nil {
 			return nil, err
 		}
-		if harness == "claude" {
+		if harness == "claude" || harness == "opencode" {
 			userInvokedOnly[name] = explicitRequestDescriptionPattern.MatchString(frontmatterOf(string(content)))
 			continue
 		}
@@ -1928,4 +1966,215 @@ func publishLacks(out string, banned []string) bool {
 		return nil
 	})
 	return err == nil
+}
+
+// --- OpenCode standalone trigger-recall actor ---
+
+type openCodeTriggerActor struct {
+	Path      string
+	OwnerHome string
+}
+
+func prepareOpenCodeTriggerEnv(r actorRequest, ownerHome string) ([]string, error) {
+	configHome := filepath.Join(r.Home, "config")
+	for _, dir := range []string{filepath.Join(configHome, "opencode"), filepath.Join(r.Home, "cache"), filepath.Join(r.Home, "state")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	cfg := map[string]any{
+		"$schema":   "https://opencode.ai/config.json",
+		"share":     "disabled",
+		"update":    "disable",
+		"providers": map[string]any{"claude-agent": map[string]any{"models": map[string]any{"opus": map[string]any{}}}},
+		"skills":    []string{filepath.Join(r.PluginRoot, "skills")},
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "opencode", "opencode.json"), data, 0o600); err != nil {
+		return nil, err
+	}
+	env := []string{}
+	for _, key := range []string{"PATH", "TMPDIR", "LANG", "LC_ALL", "TERM"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	env = append(env,
+		"HOME="+filepath.Join(ownerHome, ".local", "share", "megapowers-eval", "home"),
+		"XDG_DATA_HOME="+filepath.Join(ownerHome, ".local", "share", "megapowers-eval", "data"),
+		"XDG_CONFIG_HOME="+configHome,
+		"XDG_CACHE_HOME="+filepath.Join(r.Home, "cache"),
+		"XDG_STATE_HOME="+filepath.Join(r.Home, "state"),
+	)
+	if strings.HasPrefix(r.Model, "claude-agent/") {
+		env = append(env,
+			"OPENCODE_CLAUDE_PATH="+filepath.Join(ownerHome, ".local", "share", "megapowers-eval", "bin", "claude"),
+			"SUBSWAPPER_CONFIG_PATH="+filepath.Join(ownerHome, ".config", "subswapper", "config.json"),
+			"SUBSWAPPER_SERVICE=claude",
+		)
+	}
+	return env, nil
+}
+
+func resolveOpenCodeTriggerEffort(model, explicitEffort string) (string, error) {
+	provider, rest, ok := strings.Cut(model, "/")
+	if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(rest) == "" {
+		return "", fmt.Errorf("OpenCode model %q must use <provider>/<model>[#<effort>]", model)
+	}
+	name, suffix, hasHash := strings.Cut(rest, "#")
+	if strings.TrimSpace(name) == "" {
+		return "", fmt.Errorf("OpenCode model %q is missing model name", model)
+	}
+	if hasHash && strings.TrimSpace(suffix) == "" {
+		return "", fmt.Errorf("OpenCode model %q has an empty effort suffix", model)
+	}
+	derived := "provider-default"
+	if hasHash {
+		derived = strings.TrimSpace(suffix)
+	}
+	explicit := strings.TrimSpace(explicitEffort)
+	if explicit != "" && explicit != derived {
+		return "", fmt.Errorf("OpenCode model %q executes with effort %q, conflicting with --effort %q", model, derived, explicit)
+	}
+	return derived, nil
+}
+
+func parseOpenCodeTriggerTrace(trace []byte) (string, []actorEvent, error) {
+	scanner := bufio.NewScanner(bytes.NewReader(trace))
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	var response strings.Builder
+	var events []actorEvent
+	stopped, hasText := false, false
+	seenCalls := map[string]bool{}
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		if stopped {
+			return "", nil, errors.New("OpenCode event after stop marker")
+		}
+		var env struct {
+			Type string `json:"type"`
+			Part struct {
+				Text   string `json:"text"`
+				Tool   string `json:"tool"`
+				CallID string `json:"callID"`
+				ID     string `json:"id"`
+				Reason string `json:"reason"`
+				State  struct {
+					Status string         `json:"status"`
+					Input  map[string]any `json:"input"`
+				} `json:"state"`
+			} `json:"part"`
+		}
+		if err := json.Unmarshal(line, &env); err != nil {
+			return "", nil, fmt.Errorf("OpenCode trace invalid JSON: %w", err)
+		}
+		p := env.Part
+		switch env.Type {
+		case "error":
+			return "", nil, errors.New("OpenCode emitted an error event")
+		case "step_start":
+			response.Reset()
+			hasText = false
+		case "text":
+			response.WriteString(p.Text)
+			hasText = true
+		case "reasoning":
+		case "step_finish":
+			stopped = p.Reason == "stop"
+			if !stopped {
+				response.Reset()
+				hasText = false
+			}
+		case "tool_use":
+			callID := p.CallID
+			if callID == "" {
+				callID = p.ID
+			}
+			if callID == "" || seenCalls[callID] {
+				return "", nil, errors.New("OpenCode tool missing or duplicate call ID")
+			}
+			seenCalls[callID] = true
+			rc := 0
+			if p.State.Status == "error" {
+				rc = 1
+			} else if p.State.Status != "completed" {
+				return "", nil, errors.New("OpenCode tool is incomplete")
+			}
+			if p.Tool != "skill" {
+				continue
+			}
+			skillName := ""
+			for _, key := range []string{"id", "name", "skill"} {
+				if v, ok := p.State.Input[key].(string); ok && strings.TrimSpace(v) != "" {
+					skillName = strings.TrimSpace(v)
+					break
+				}
+			}
+			if skillName == "" {
+				return "", nil, errors.New("OpenCode skill tool omitted skill identifier")
+			}
+			events = append(events, actorEvent{
+				Kind: "skill_selected",
+				Path: strings.TrimPrefix(skillName, "megapowers:"),
+				RC:   rc,
+				Step: len(events) + 1,
+			})
+		default:
+			return "", nil, fmt.Errorf("unknown OpenCode event type %q", env.Type)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", nil, err
+	}
+	if !stopped || !hasText {
+		return "", nil, errors.New("OpenCode trace lacks final text or stop marker")
+	}
+	return strings.TrimSpace(response.String()), events, nil
+}
+
+func (a openCodeTriggerActor) Run(ctx context.Context, request actorRequest) (actorResult, error) {
+	env, err := prepareOpenCodeTriggerEnv(request, a.OwnerHome)
+	if err != nil {
+		return actorResult{RC: 125}, err
+	}
+	start := time.Now()
+	cmd := exec.CommandContext(ctx, a.Path, "run", "--standalone", "--archived", "--format", "json", "--auto", "-m", request.Model, request.Case.Prompt)
+	cmd.Dir = request.Project
+	cmd.Env = env
+	isolateChild(cmd)
+	var stdout, stderr boundedOutput
+	stdout.limit = captureLimit
+	stderr.limit = captureLimit
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	elapsed := time.Since(start)
+	rc := 0
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		if errors.As(runErr, &exitErr) {
+			rc = exitErr.ExitCode()
+		} else {
+			return actorResult{RC: 125, Duration: elapsed}, fmt.Errorf("opencode trigger actor: %w: %s", runErr, strings.TrimSpace(string(stderr.Bytes())))
+		}
+	}
+	resp, events, err := parseOpenCodeTriggerTrace(stdout.Bytes())
+	if err != nil {
+		return actorResult{RC: 125, Duration: elapsed}, err
+	}
+	return actorResult{
+		Response:   resp,
+		Trace:      stdout.Bytes(),
+		Events:     events,
+		Inventory:  []string{"megapowers"},
+		CLIVersion: "opencode",
+		Sandbox:    "opencode-config-isolated",
+		RC:         rc,
+		Duration:   elapsed,
+	}, nil
 }

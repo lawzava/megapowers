@@ -36,9 +36,13 @@ go run evals/studies/trigger-recall/run.go --run --credentialed \
   --out results/trigger-recall-claude
 ```
 
-Run Claude Code and Codex separately. `--filter <substring>` restricts a run
+Run Claude Code, Codex, and OpenCode separately. OpenCode runs with standalone
+config isolation (`--harness opencode --model <provider>/<model>[#<effort>]`,
+without `--sandbox-broker`) using the dedicated owner-provisioned evaluation
+login store, matching installed A/B. `--filter <substring>` restricts a run
 to matching case ids; use it for the pre-merge slice of one edited skill plus
-the `no-skill` pool. The publish bundle contains only sanitized
+the `no-skill` pool. For zero-cost static catalog checks and optional
+ablation reporting, run `go run ./evals/tools/trigger-audit`. The publish bundle contains only sanitized
 `publish/results.jsonl` and `publish/manifest.json`; prompts, traces, and
 private paths are never published.
 

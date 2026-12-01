@@ -570,7 +570,7 @@ func main() {
 		}
 		wantSkills := 2
 		if arm == "treatment" {
-			wantSkills += 13
+			wantSkills += len(publicMegapowersSkillNames)
 		}
 		if got.Response != "done" || got.CLIVersion != "fake-v2" || got.RC != 0 || got.OracleRC == nil || *got.OracleRC != 0 || got.OpenCode == nil || len(got.OpenCode.Skills) != wantSkills || got.Duration <= 0 || len(got.PreflightTrace) == 0 {
 			t.Fatalf("%s result: %+v", arm, got)

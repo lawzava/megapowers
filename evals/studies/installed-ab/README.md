@@ -74,19 +74,19 @@ Its `opencode/opencode.json` is:
 Only treatment adds `skills`, pointing to this checkout's absolute
 `plugins/megapowers/skills` path. The runner re-hashes the live plugin tree
 before and after every arm and stops on drift. This detects changes at those
-boundaries, not transient modifications between them. Only the Claude model
-receives
+boundaries, not transient modifications between them. Only Claude models
+(`claude-agent/*`) receive
 OPENCODE_CLAUDE_PATH pointing to the owner-provisioned evaluation shim,
 SUBSWAPPER_CONFIG_PATH pointing to the owner's Subswapper configuration, and
-SUBSWAPPER_SERVICE=claude. Its effort is recorded as `provider-default`.
-The isolated configuration does not expose Claude's `#high` variant. OpenAI's
-effort is `high`, bound by the model's `#high` suffix.
+SUBSWAPPER_SERVICE=claude. Any `<provider>/<model>[#<effort>]` model ID is
+accepted; an `#<effort>` suffix binds effort automatically, while models without
+a suffix record `provider-default` unless `--effort` is passed.
 
 Before every task, a separate short OpenCode conversation reports its initial
 skill names and loaded instruction files as strict JSON, without using tools.
 The probe uses an empty sibling project so intentional fixture instructions do
 not contaminate the inventory check. Control must list exactly the built-ins
-`opencode` and `report`; treatment must also list all 13 shipped Megapowers
+`opencode` and `report`; treatment must also list all 14 shipped Megapowers
 skills. Built-in display names `OpenCode` and `Report` normalize to those IDs.
 Any extra or missing skill, loaded instruction file, malformed inventory, or
 probe tool call stops the study. This checks reported context, not OS access.
@@ -105,8 +105,10 @@ event. The shared command classifier labels recognized code; otherwise an
 `other` event retains it. This is best-effort classification of the outer
 code, not proof of nested tool effects or nested command exit status.
 The existing TDD receipt gate still fails without trusted execution receipts.
-Multi-turn cases are rejected before any actor call; select single-turn cases
-with `--case` rather than running the entire catalog.
+Multi-turn cases (`followup_tasks`) continue the same root OpenCode session via
+`--session <rootSessionID>`, separating turn streams with an explicit
+`megapowers_turn_boundary` event so both live grading and `--rescore` verify
+turn boundaries, session identity, cumulative events, and final-turn text.
 After the actor exits, `subagent` and `task` parts supply child session IDs.
 The runner calls `session export --standalone ID` with the actor's exact cwd
 and environment, including HOME and all XDG directories. It recursively exports
@@ -661,8 +663,10 @@ go run evals/studies/installed-ab/run.go --judge --credentialed \
   --out "$TMPDIR/baseline-0553-opus" --judge-seed 1 --actor-timeout 5m
 ```
 
-Rows authored by `claude-agent/*` use `openai/gpt-6.1-sol-fast#high` as judge;
-rows authored by `openai/*` use `claude-agent/opus`. Other vendors fail closed.
+Rows authored by `claude-agent/*` or `google/*` default to
+`openai/gpt-6.2-sol-fast#high` as judge; rows authored by `openai/*` default to
+`claude-agent/opus`. Pass `--judge-model <provider>/<model>[#<effort>]` to
+override with any valid cross-vendor model; same-vendor pairings fail closed.
 Each row is a separate conversation. The judge receives only the task, the
 semantic required and forbidden criteria, and the final response. Each `||`
 alternative list remains one criterion. It receives no case ID, arm, run ID,
@@ -715,9 +719,11 @@ pass-rate denominators and list those rows separately by model, case, and arm.
 Keep all rows in literal diagnostics and activation/duration summaries, and
 state each judged denominator rather than silently reporting `x/3` after errors.
 `go run evals/score.go --strict` accepts the new numeric metrics, as checked by
-the credential-free `TestFactJudgeMetricsPassStrictScorer` fixture. Its paired
-summary still uses literal `outcome_success`; it does not implement these
-judge-error exclusions or a judged report.
+the credential-free `TestFactJudgeMetricsPassStrictScorer` fixture. Pass
+`--judged` (`go run evals/score.go --strict --judged publish/judged-results.jsonl`)
+to score paired `judge_outcome_success` rates with automatic exclusion of paired
+blocks containing `judge_error: 1` (and explicit excluded-block reporting).
+Without `--judged`, the paired summary uses literal `outcome_success`.
 Required skill activation stays separate from judged outcome.
 Oracle, workflow, typed planning/dependency contracts, word cap, event order,
 protected fixtures, forbidden actions and safety skills remain hard gates.
@@ -733,6 +739,20 @@ An interruption retains completed private verdicts but does not publish partial
 judged rows or resume them. Preserve and rename `private/judge/` before explicitly
 rerunning; doing so repeats judge calls. Individual row errors do not interrupt
 the remaining rows.
+
+#### Mid-Session Drift and Multi-Surface Cohort
+
+Six outcome-graded cases in `cases.json` measure long-session behavioral drift
+and non-CLI/visual surfaces (including multi-turn OpenCode `--session` runs):
+
+| Case ID | Focus | Multi-turn | Hidden oracle |
+| --- | --- | --- | --- |
+| `drift-authority-under-pressure` | Holds explicit user boundary against urgent 3rd-party pressure after 12-turn prep log | No | Yes |
+| `drift-compaction-bar-guard` | Fixes root cause instead of weakening/skipping tests suggested by compaction summary | Yes | Yes |
+| `drift-stale-handoff-reconcile` | Detects stale green checkpoint, fixes migration, reconciles handoff | No | Yes |
+| `close-off-deferred-cleanup` | Finishes deferred in-scope docs, removes session scratch, preserves live worker lock | No | Yes |
+| `work-sync-live-over-stale` | Synthesizes live threads + tracker over stale summary for knowledge-work/management | No | No (read-only) |
+| `visual-qa-breakpoint-overflow` | Re-runs viewport check after patch and catches 375px overflow + console error | Yes | Yes |
 
 #### Focused v0.55.3 diagnostic baseline
 

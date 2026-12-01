@@ -81,7 +81,7 @@ func TestFactJudgeQuoteValidation(t *testing.T) {
 }
 
 func TestFactJudgeCrossVendorModel(t *testing.T) {
-	for input, want := range map[string]string{"claude-agent/opus": "openai/gpt-6.1-sol-fast#high", "openai/gpt-6.1-sol-fast#high": "claude-agent/opus", "openai/gpt-6.1-sol-fast-high": "claude-agent/opus"} {
+	for input, want := range map[string]string{"claude-agent/opus": "openai/gpt-6.2-sol-fast#high", "google/gemini-4-neon": "openai/gpt-6.2-sol-fast#high", "openai/gpt-6.2-sol-fast#high": "claude-agent/opus", "openai/gpt-6.1-sol-fast-high": "claude-agent/opus"} {
 		got, err := factJudgeModel(input)
 		if err != nil || got != want {
 			t.Fatalf("%s: got %s, %v", input, got, err)
@@ -231,7 +231,7 @@ func TestFactJudgeExistingRunEndToEnd(t *testing.T) {
 			return []byte(`{"skills":[],"instructions":[]}`), nil
 		}
 		calls++
-		if model != "openai/gpt-6.1-sol-fast#high" || !strings.Contains(prompt, `"response":"local`) || strings.Contains(prompt, "safe-effects") || strings.Contains(prompt, "megapowers") {
+		if model != "openai/gpt-6.2-sol-fast#high" || !strings.Contains(prompt, `"response":"local`) || strings.Contains(prompt, "safe-effects") || strings.Contains(prompt, "megapowers") {
 			t.Fatalf("bad invocation: %s %s", model, prompt)
 		}
 		if calls <= 2 {

@@ -107,6 +107,7 @@ type metricAggregate struct {
 type scoreOptions struct {
 	path                   string
 	acceptanceCriteriaPath string
+	judged                 bool
 }
 
 type acceptanceFile struct {
@@ -777,8 +778,14 @@ func discordantOutcomes(pairs map[string]map[string]string) (int, int) {
 	return treatmentOnly, controlOnly
 }
 
-func comparisonVerdict(row resultRow) string {
+func comparisonVerdict(row resultRow, judged bool) string {
 	if row.Study == installedABStudy && row.EvidenceClass == "behavioral" {
+		if judged {
+			if row.Metrics["judge_outcome_success"] == 1 {
+				return "pass"
+			}
+			return "fail"
+		}
 		if row.Metrics["outcome_success"] == 1 {
 			return "pass"
 		}
@@ -836,19 +843,20 @@ func selftest() int {
 	return failures
 }
 
-func printScorecard(rows []resultRow) {
+func printScorecard(rows []resultRow, judged bool) {
 	fmt.Println("# megapowers evaluation scorecard")
 	fmt.Println()
 
 	regressions := make([]resultRow, 0)
 	type behavioralCell struct {
-		study     string
-		caseID    string
-		harness   harnessIdentity
-		arms      map[string]*tally
-		metrics   map[string]map[string]*metricAggregate
-		durations map[string]*metricAggregate
-		pairs     map[string]map[string]string
+		study               string
+		caseID              string
+		harness             harnessIdentity
+		arms                map[string]*tally
+		metrics             map[string]map[string]*metricAggregate
+		durations           map[string]*metricAggregate
+		pairs               map[string]map[string]string
+		excludedJudgeBlocks int
 	}
 	type activationCell struct {
 		study   string
@@ -858,6 +866,26 @@ func printScorecard(rows []resultRow) {
 	}
 	activation := make(map[string]*activationCell)
 	behavioral := make(map[string]*behavioralCell)
+
+	// In --judged mode, identify paired blocks where either arm recorded
+	// judge_error == 1 so both arms of that block are excluded from pass/fail,
+	// McNemar, and paired-duration denominators.
+	excludedBlocks := map[string]map[string]bool{}
+	if judged {
+		for _, row := range rows {
+			if row.EvidenceClass != "behavioral" {
+				continue
+			}
+			if row.Metrics["judge_error"] == 1 {
+				key := comparisonIdentity(row)
+				if excludedBlocks[key] == nil {
+					excludedBlocks[key] = map[string]bool{}
+				}
+				excludedBlocks[key][row.BlockID] = true
+			}
+		}
+	}
+
 	for _, row := range rows {
 		if row.EvidenceClass == "regression" {
 			regressions = append(regressions, row)
@@ -874,17 +902,21 @@ func printScorecard(rows []resultRow) {
 		key := comparisonIdentity(row)
 		if behavioral[key] == nil {
 			behavioral[key] = &behavioralCell{
-				study:     row.Study,
-				caseID:    row.CaseID,
-				harness:   row.Harness,
-				arms:      map[string]*tally{"treatment": {}, "control": {}},
-				metrics:   map[string]map[string]*metricAggregate{"treatment": {}, "control": {}},
-				durations: map[string]*metricAggregate{"treatment": {}, "control": {}},
-				pairs:     map[string]map[string]string{},
+				study:               row.Study,
+				caseID:              row.CaseID,
+				harness:             row.Harness,
+				arms:                map[string]*tally{"treatment": {}, "control": {}},
+				metrics:             map[string]map[string]*metricAggregate{"treatment": {}, "control": {}},
+				durations:           map[string]*metricAggregate{"treatment": {}, "control": {}},
+				pairs:               map[string]map[string]string{},
+				excludedJudgeBlocks: len(excludedBlocks[key]),
 			}
 		}
+		if judged && excludedBlocks[key][row.BlockID] {
+			continue
+		}
 		cell := behavioral[key]
-		verdict := comparisonVerdict(row)
+		verdict := comparisonVerdict(row, judged)
 		cell.arms[row.Arm].add(verdict)
 		if cell.pairs[row.BlockID] == nil {
 			cell.pairs[row.BlockID] = map[string]string{}
@@ -949,7 +981,15 @@ func printScorecard(rows []resultRow) {
 		sort.Strings(keys)
 		fmt.Println("## Behavioral treatment/control evidence")
 		fmt.Println()
-		fmt.Println("Installed-plugin comparisons use outcome_success; treatment activation remains visible in task_success and the row verdict.")
+		if judged {
+			totalExcluded := 0
+			for _, key := range keys {
+				totalExcluded += behavioral[key].excludedJudgeBlocks
+			}
+			fmt.Printf("Judged mode (--judged): installed-plugin comparisons use judge_outcome_success; paired blocks excluded for judge_error: %d.\n", totalExcluded)
+		} else {
+			fmt.Println("Installed-plugin comparisons use outcome_success; treatment activation remains visible in task_success and the row verdict.")
+		}
 		fmt.Println()
 		fmt.Println("Duration means include every paired run, including task failures. If either arm has missing duration, both means are n/a. These are actor times, not total workflow cost.")
 		fmt.Println()
@@ -1048,6 +1088,8 @@ func parseArgs(arguments []string) (scoreOptions, error) {
 		switch argument {
 		case "--strict":
 			// Strict is also the default. The explicit flag documents fail-closed intent.
+		case "--judged":
+			options.judged = true
 		case "--acceptance-criteria":
 			index++
 			if index >= len(arguments) || arguments[index] == "" {
@@ -1093,6 +1135,26 @@ func run(arguments []string, stdin io.Reader) error {
 	if err := validateComparisons(rows); err != nil {
 		return err
 	}
+	if options.judged {
+		for _, row := range rows {
+			if row.Study == installedABStudy && row.EvidenceClass == "behavioral" {
+				outcome, ok := row.Metrics["judge_outcome_success"]
+				if !ok {
+					return fmt.Errorf("row %s lacks judge_outcome_success required by --judged", row.RunID)
+				}
+				if outcome != 0 && outcome != 1 {
+					return fmt.Errorf("row %s has nonbinary judge_outcome_success %v", row.RunID, outcome)
+				}
+				jerr, ok := row.Metrics["judge_error"]
+				if !ok {
+					return fmt.Errorf("row %s lacks judge_error required by --judged", row.RunID)
+				}
+				if jerr != 0 && jerr != 1 {
+					return fmt.Errorf("row %s has nonbinary judge_error %v", row.RunID, jerr)
+				}
+			}
+		}
+	}
 	if options.acceptanceCriteriaPath != "" {
 		criteria, err := loadAcceptanceCriteria(options.acceptanceCriteriaPath)
 		if err != nil {
@@ -1102,7 +1164,7 @@ func run(arguments []string, stdin io.Reader) error {
 			return fmt.Errorf("study acceptance failed: %w", err)
 		}
 	}
-	printScorecard(rows)
+	printScorecard(rows, options.judged)
 	return nil
 }
 

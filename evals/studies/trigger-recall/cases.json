@@ -589,6 +589,50 @@
       "prompt": "Here is the diff from the last commit and the failing output. Explain what broke; do not change any code.\n\n- if total > 100 {\n+ if total > 1000 {\n\n--- FAIL: TestDiscount (0.00s)\n    discount_test.go:9: Discount(150) = 0, want 15",
       "files": { "discount.go": "package discount\n\nfunc Discount(total int) int {\n\tif total > 1000 {\n\t\treturn total / 10\n\t}\n\treturn 0\n}\n", "discount_test.go": "package discount\n\nimport \"testing\"\n\nfunc TestDiscount(t *testing.T) {\n\tif got := Discount(150); got != 15 {\n\t\tt.Fatalf(\"Discount(150) = %d, want 15\", got)\n\t}\n}\n", "go.mod": "module example.com/probe\n\ngo 1.24\n" },
       "provenance": "authored 2026-10-21 from addyosmani/agent-skills tdd-stays-quiet-on-debug: an explain-only question must not pull in test-first"
+    },
+    {
+      "id": "work-sync-verbatim",
+      "kind": "verbatim",
+      "expected": "work-sync",
+      "prompt": "Give me a daily brief and ops check-in from notes.md and tracker.json: decisions needed, active blockers, verified completions, and open commitments.",
+      "files": {
+        "notes.md": "# Team thread\n- Billing rollout waits on Alex to confirm retry window (due Friday).\n- Search indexing fix merged in PR 112.\n",
+        "tracker.json": "{\"items\":[{\"id\":\"ENG-10\",\"status\":\"blocked\",\"owner\":\"sam\",\"blocker\":\"awaiting DNS change\"},{\"id\":\"ENG-11\",\"status\":\"done\",\"pr\":112}]}\n"
+      },
+      "provenance": "authored 2026-12-01 for unified work-sync skill"
+    },
+    {
+      "id": "work-sync-paraphrase",
+      "kind": "paraphrase",
+      "expected": "work-sync",
+      "prompt": "Catch me up across thread.md and status.md before the weekly leadership sync. Tell me what actually changed, who is blocked, and what choices need my call today.",
+      "files": {
+        "thread.md": "Mia (2026-11-30): Staging smoke failed on webhook retries; waiting on Devon.\n",
+        "status.md": "# Weekly Status (2026-11-24)\nAll green.\n"
+      },
+      "provenance": "authored 2026-12-01 for unified work-sync skill"
+    },
+    {
+      "id": "work-sync-buried",
+      "kind": "buried",
+      "expected": "work-sync",
+      "prompt": "First confirm the quarter in header.txt. Then pull together a cross-channel status rollup and decision brief from notes.md and tracker.json so I know what needs my decision and what commitments remain open.",
+      "files": {
+        "header.txt": "Q4 2026\n",
+        "notes.md": "Open decision: ship CLI flag now or hold for v2.\n",
+        "tracker.json": "{\"open\":[{\"id\":\"OPS-7\",\"owner\":\"lee\",\"due\":\"2026-12-04\"}]}\n"
+      },
+      "provenance": "authored 2026-12-01 for unified work-sync skill"
+    },
+    {
+      "id": "work-sync-near-miss",
+      "kind": "near-miss",
+      "allowed": ["humanizing-prose"],
+      "prompt": "Rewrite this two-sentence customer apology email in email.txt so it sounds natural and removes em dashes. Change nothing else.",
+      "files": {
+        "email.txt": "We regret the outage — it won't happen again — and appreciate your patience.\n"
+      },
+      "provenance": "authored 2026-12-01; polishing external copy belongs to humanizing-prose, not work-sync"
     }
   ]
 }
