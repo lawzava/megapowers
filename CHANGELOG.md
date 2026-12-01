@@ -5,7 +5,7 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
-## Unreleased
+## 0.60.0 - 2026-12-01
 
 ### Added
 
@@ -20,9 +20,11 @@ semver.
   by `scripts/validate.sh` and `release.sh`.
 - `extras/enforcement/`: opt-in deterministic enforcement companions kept
   strictly outside `plugins/megapowers/`: shared stdlib Go hook CLI
-  (`megapowers-enforce`) with Claude Code (`claude/hooks.json`) and Codex CLI
-  (`codex/hooks.json`) adapters, plus a zero-dependency OpenCode V2 ESM plugin
-  (`opencode/megapowers-enforce.mjs`).
+  (`megapowers-enforce`, with `--ask` and `--advisory` modes) plus Claude Code
+  (`claude/hooks.json`) and Codex CLI (`codex/hooks.json`) adapters, and a
+  zero-dependency OpenCode V2 ESM plugin package (`opencode/megapowers-enforce.mjs`
+  with `permission.evaluate` ask/block/advisory modes, `session.compaction`
+  anchoring, and `./v1` callable compatibility).
 - `internal/paseoprovenance`: shared read-only Paseo schedule/agent provenance
   package wired into `scripts/cmd/opencode-mine` across Claude, Codex, and
   OpenCode sessions.
@@ -30,14 +32,16 @@ semver.
   truncation, negative triggers, body budgets, lexical overlap, and optional
   ablation comparison.
 - `evals/studies/trigger-recall`: `--harness opencode` standalone isolated
-  trigger actor and 4 `work-sync` trigger probes.
+  trigger actor and 4 `work-sync` trigger probes (2026-12-01 live OpenCode
+  3-rep cohort: 135/135 expected recall, 89/90 precision).
 - `evals/score.go`: `--judged` flag scoring `judge_outcome_success` with
   automatic exclusion and reporting of paired blocks containing `judge_error`.
 - `evals/studies/installed-ab`: multi-turn `followup_tasks` support for
   OpenCode (`--session` continuation + `megapowers_turn_boundary` parser),
   arbitrary `<provider>/<model>[#<effort>]` support, `--judge-model` override
   (default cross-vendor judge upgraded to `openai/gpt-6.2-sol-fast#high`), and
-  6 Mid-Session Drift & Multi-Surface cases with mutation-tested hidden oracles.
+  6 Mid-Session Drift & Multi-Surface cases with mutation-tested hidden oracles
+  (2026-12-01 live OpenCode 3-pair cohort: 17/18 treatment vs 14/18 control).
 - `close-off` added to plugin manifests, directory edition metadata, and
   documentation inventories.
 

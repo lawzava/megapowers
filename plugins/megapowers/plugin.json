@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "megapowers",
-  "version": "0.59.1",
+  "version": "0.60.0",
   "description": "Native-first workflow plugin for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses: task skills for planning, test-first implementation, debugging, verification, safe external effects, independent review, orchestration, evidence research, work syncs, and prose.",
   "author": {
     "name": "lawzava"
