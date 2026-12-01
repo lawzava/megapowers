@@ -103,6 +103,17 @@ supporting files, not the repository-only Claude Code output style. The
 [OpenCode skills documentation](https://opencode.ai/docs/skills/) defines the
 `skills` array and HTTP catalog format.
 
+### Agent Plugins 1.0, `skills.sh`, Claude.ai/Cowork, and Antigravity
+
+`plugins/megapowers/` also ships a closed
+[Agent Plugins 1.0](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
+manifest at `plugins/megapowers/plugin.json`. Only shipped skills under
+`plugins/megapowers/skills/` use `SKILL.md`, so recursive installers such as
+`npx skills add lawzava/megapowers` expose the 14 shipped skills without
+repository-only extras. See [docs/install.md](./docs/install.md) for
+Antigravity (`agy`), Claude.ai/Cowork, and optional deterministic enforcement
+companions in `extras/enforcement/` (kept outside the passive shipped plugin).
+
 ## Why megapowers
 
 - **Shared skills on Claude Code and Codex.** One plugin supplies the same
@@ -121,27 +132,27 @@ supporting files, not the repository-only Claude Code output style. The
 
 ### How it compares
 
-Facts checked on 2026-09-25. Install counts on skills.sh are self-reported by
+Facts checked on 2026-12-01. Install counts on skills.sh are self-reported by
 that site.
 
-| | megapowers | [obra/superpowers](https://github.com/obra/superpowers) | [mattpocock/skills](https://github.com/mattpocock/skills) |
-|---|---|---|---|
-| Works with | Claude Code and Codex, one plugin, shared skills | 16 agent tools, including Claude Code, Codex, Cursor, Gemini CLI, and Copilot CLI | Any skills-compatible client through `npx skills add` |
-| Get it from | This repository's marketplace | The official Claude Code marketplace and, per its README, the official Codex marketplace | skills.sh, 4.2M installs across the collection |
-| What you get | Task skills; optional helpers and Claude Code style in repository-only extras | 14 skills, including brainstorming, writing-plans, executing-plans, subagent-driven-development, TDD, and `diagnosing-superpowers` | Single-purpose skills: `code-review`, `tdd`, `triage`, `diagnosing-bugs`, `handoff`, `writing-for-agents`, `grill-me` (1.2M installs) |
-| Published measurements | [Pack comparison](#skill-packs-compared-in-opencode-2026-11-08) and A/B studies, with SHA-pinned packs | Per-change probe counts in release notes (for example, TDD control 8/10 against treatment 5/10 when a section was cut) and a quorum eval lab | None found in the repository on 2026-09-25 |
+| | megapowers | [obra/superpowers](https://github.com/obra/superpowers) | [mattpocock/skills](https://github.com/mattpocock/skills) | [garrytan/gstack](https://github.com/garrytan/gstack) |
+|---|---|---|---|---|
+| Works with | Claude Code and Codex (one plugin), OpenCode, Agent Plugins 1.0, `npx skills add`, Claude.ai/Cowork, Antigravity | Broad multi-harness support (Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode) | Any Agent Skills client via `npx skills add` | Claude Code and Codex role workflows |
+| Architecture | 100% passive, code-free plugin (14 skills, <=250-char descriptions); optional hooks/adapters in repository-only `extras/` | Workflow skills with process orchestration and diagnostics | Modular single-purpose skills (e.g., `grill-me`, `tdd`, `triage`, `handoff`) | Persona/role suite with dedicated browser and QA workflows |
+| Published measurements | [Pack comparison](#skill-packs-compared-in-opencode-2026-11-08), cross-vendor judged installed-plugin A/B, unmeasured Mid-Session Drift cohort, and `trigger-audit` | Per-change probe counts in release notes and quorum eval lab | None found in repository | Case-study writeups; no paired A/B harness found |
 
 Which one fits:
 
-- **superpowers** if you use other agent tools such as Cursor, Gemini CLI, or
-  Copilot CLI, or want commercial support. It has official marketplace
-  listings on both sides, release notes that quote probe counts per change,
-  and a diagnostics skill since v6.4.1 (2026-09-19).
-- **mattpocock/skills** if you want to adopt small single-purpose skills one
-  at a time through skills.sh. Its `grill-me` is a user-invoked pointer skill,
-  which matches the Claude Code docs' advice for skills that over-trigger.
-- **megapowers** if you use Claude Code, Codex, or both, and want one plugin
-  with shared task guidance and published with-and-without measurements.
+- **superpowers** if you want an official marketplace-listed workflow suite
+  spanning Cursor, Gemini CLI, and Copilot CLI with integrated diagnostics.
+- **mattpocock/skills** if you want to cherry-pick small single-purpose skills
+  individually through skills.sh.
+- **gstack** if you prefer role-based personas and bundled browser-QA tooling
+  inside the plugin itself.
+- **megapowers** if you use Claude Code, Codex, OpenCode, Claude.ai/Cowork, or
+  Antigravity, want a passive directory-compliant plugin with tight 250-char
+  routing triggers, optional external enforcement adapters, and published
+  with-and-without measurements.
 
 ## Skills
 
@@ -153,7 +164,7 @@ only when your request matches. The *experimental* labels come from
 
 | Skill | Use it when |
 |---|---|
-| `design-and-plan` | A feature or interface needs a spec, a tradeoff decision, or a step-by-step plan |
+| `design-and-plan` | A feature, interface, zero-downtime migration, or large refactor needs a spec, a tradeoff decision, or a step-by-step plan |
 | `close-off` *(experimental)* | You invoke it by name at the end of a session: it checks the task is complete, records learnings in the project's own surface, cleans up what the session started, and says it is ready for archiving |
 | `grill-me` *(experimental)* | You invoke it by name to stress-test a plan or idea through a structured interview before any action |
 | `test-first-implementation` | Adding or changing behavior, fixing a confirmed bug, or refactoring: red, green, refactor, with each run observed |
@@ -164,7 +175,7 @@ only when your request matches. The *experimental* labels come from
 
 | Skill | Use it when |
 |---|---|
-| `verify-and-finish` | Before saying done, committing, merging, publishing, deploying, or handing off: re-runs the real check |
+| `verify-and-finish` | Before saying done, committing, merging, publishing, deploying, or handing off: re-runs the real check (and real browser/viewport QA for UI changes) |
 | `safe-effects` | Before a deploy, message, charge, migration, destructive query, DNS change, or any write that leaves your machine |
 | `independent-review` | Security, auth, billing, concurrency, or data-integrity work needs an independent opinion from another model |
 
@@ -172,7 +183,8 @@ only when your request matches. The *experimental* labels come from
 
 | Skill | Use it when |
 |---|---|
-| `evidence-research` *(experimental)* | A decision needs evidence from outside the repository |
+| `evidence-research` *(experimental)* | A decision needs evidence from outside the repository or across external sources and connectors |
+| `work-sync` *(experimental)* | Catching up across threads, trackers, docs, and mail to synthesize live state into a decision brief, status sync, or priority list |
 | `autonomous-run` *(experimental)* | An approved goal must keep going unattended across context resets or sessions |
 | `humanizing-prose` | You want human-facing text drafted or edited without filler, and without dropping or inventing facts |
 | `writing-agent-instructions` *(experimental)* | You are writing or revising a skill, `AGENTS.md`, or `CLAUDE.md`, running a retrospective from the current conversation, or auditing saved memory |
@@ -310,11 +322,12 @@ longer shipped and do not describe this version.
 <details>
 <summary>Exactly what installs</summary>
 
-- 13 skills under `skills/`, listed in `skills/catalog.json`.
+- 14 skills under `skills/`, listed in `skills/catalog.json` (every description <= 250 characters).
 - An HTTP skill catalog at `skills/index.json` for OpenCode.
+- Manifests for Claude Code (`.claude-plugin/plugin.json`), Codex (`.codex-plugin/plugin.json`), and Agent Plugins 1.0 (`plugin.json`).
 - Guidance and passive metadata only: no executable code, hooks, or MCP entries.
-  Optional helpers and setup skills live in repository-only
-  [extras/](./extras/README.md).
+  Optional helpers, enforcement adapters (`extras/enforcement/`), and setup
+  guides live in repository-only [extras/](./extras/README.md).
 
 The plugin does not edit global user configuration and supplies no model,
 provider, or agent configuration. For non-trivial delegation, `orchestrating`

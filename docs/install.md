@@ -92,6 +92,27 @@ supporting files, not the repository-only Claude Code output style. The
 [OpenCode skills documentation](https://opencode.ai/docs/skills/) defines the
 `skills` array and HTTP catalog format.
 
+## Agent Plugins 1.0, `skills.sh`, Claude.ai/Cowork, and Antigravity
+
+- **Agent Plugins 1.0:** `plugins/megapowers/plugin.json` follows the closed
+  [Agent Plugins 1.0 schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
+  alongside `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`.
+- **`skills.sh` (`npx skills add`):** only the 14 shipped skills under
+  `plugins/megapowers/skills/` use `SKILL.md` (repository-only guides in
+  `extras/skills/` use `GUIDE.md`), so `npx skills add lawzava/megapowers`
+  discovers the shipped catalog cleanly.
+- **Claude.ai / Cowork:** install through the Anthropic Plugin Directory or
+  copy `plugins/megapowers/skills/` for non-CLI workspaces (`safe-effects`,
+  `evidence-research`, `work-sync`, `humanizing-prose`, `design-and-plan`, and
+  `grill-me` work without a local code repository).
+- **Antigravity (`agy`):** register `plugins/megapowers/skills/` as a local
+  skill source or install via `npx skills add lawzava/megapowers`. Configure
+  local hooks or subagent bindings outside the passive plugin.
+- **Optional deterministic enforcement:** the shipped plugin stays 100%
+  passive and code-free. For opt-in Claude Code hooks, Codex `hooks.json`, or
+  an OpenCode V2 plugin, see repository-only
+  [extras/enforcement/](../extras/enforcement/README.md).
+
 ## Developing this repository
 
 The checkout exposes no skills of its own. To try source changes, load the
@@ -172,7 +193,7 @@ git -C "megapowers-$release_tag" status --short
 
 ## Update
 
-The repository-only [upgrade skill](../extras/skills/upgrading-megapowers/SKILL.md)
+The repository-only [upgrade guide](../extras/skills/upgrading-megapowers/GUIDE.md)
 can guide an agent-driven update; it is not installed with the plugin. It
 inventories the installed version, enabled state, source, scope, pins, local edits, duplicates,
 and active caches before asking once for the exact writes. A current install is

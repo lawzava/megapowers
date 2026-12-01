@@ -5,6 +5,81 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## Unreleased
+
+### Added
+
+- `work-sync` skill (experimental): live-state work synthesis, 4-bucket action
+  briefs, certainty attribution, and non-executing drafts across chat, mail,
+  trackers, calendars, and docs (works on Claude.ai/Cowork and CLIs).
+- `design-and-plan/references/migrations.md` (zero-downtime expand/backfill/
+  reconcile/cutover/contract migrations and large refactors) and
+  `verify-and-finish/references/visual-qa.md` (real browser/viewport QA at
+  375/768/1440px, console/network errors, and regression capture).
+- `plugins/megapowers/plugin.json`: closed Agent Plugins 1.0 manifest validated
+  by `scripts/validate.sh` and `release.sh`.
+- `extras/enforcement/`: opt-in deterministic enforcement companions kept
+  strictly outside `plugins/megapowers/`: shared stdlib Go hook CLI
+  (`megapowers-enforce`) with Claude Code (`claude/hooks.json`) and Codex CLI
+  (`codex/hooks.json`) adapters, plus a zero-dependency OpenCode V2 ESM plugin
+  (`opencode/megapowers-enforce.mjs`).
+- `internal/paseoprovenance`: shared read-only Paseo schedule/agent provenance
+  package wired into `scripts/cmd/opencode-mine` across Claude, Codex, and
+  OpenCode sessions.
+- `evals/tools/trigger-audit`: zero-cost static catalog audit for 250-char
+  truncation, negative triggers, body budgets, lexical overlap, and optional
+  ablation comparison.
+- `evals/studies/trigger-recall`: `--harness opencode` standalone isolated
+  trigger actor and 4 `work-sync` trigger probes.
+- `evals/score.go`: `--judged` flag scoring `judge_outcome_success` with
+  automatic exclusion and reporting of paired blocks containing `judge_error`.
+- `evals/studies/installed-ab`: multi-turn `followup_tasks` support for
+  OpenCode (`--session` continuation + `megapowers_turn_boundary` parser),
+  arbitrary `<provider>/<model>[#<effort>]` support, `--judge-model` override
+  (default cross-vendor judge upgraded to `openai/gpt-6.2-sol-fast#high`), and
+  6 Mid-Session Drift & Multi-Surface cases with mutation-tested hidden oracles.
+- `close-off` added to plugin manifests, directory edition metadata, and
+  documentation inventories.
+
+### Changed
+
+- Rewrote all 14 shipped skill descriptions under 250 characters with SSL
+  separation, explicit negative triggers (`Not for ...`) or explicit-only
+  guards, zero inter-skill lexical overlap >= 0.20, and tightened contract cap
+  from 1024 to 250 characters.
+- Reframed `safe-effects` and `evidence-research` to be surface-neutral across
+  Claude.ai/Cowork connectors and CLI repositories.
+- Renamed repository-only legacy `extras/skills/*/SKILL.md` files to `GUIDE.md`
+  with a contract guard (`TestOnlyShippedPluginExposesSKILLMD`) so `npx skills
+  add` discovers only the 14 shipped skills.
+- `close-off`: treat deferred or skipped in-scope items as open work, recheck
+  their premise before asking or completing, verify PID identity before
+  signaling, keep session-only lessons under `writing-agent-instructions`
+  evidence rules, and allow asking in reply when the question tool is
+  unavailable.
+- `orchestrating`: sync `references/review-contract.md` `scope.shrink` wording
+  with `independent-review` (include comments or docs justifying workarounds);
+  add table of contents and Antigravity (`agy`) dispatch example to
+  `references/native-dispatch.md`.
+- `writing-agent-instructions`: remove repository-internal policy wording from
+  shipped `references/skills.md` and add a table of contents.
+- `humanizing-prose`: replace the unshipped megapowers output-style reference
+  with surface-neutral wording for any active communication or output style.
+- Shipped skills replace cross-skill relative links (`../`) with skill-name
+  references so standalone skill installs remain self-contained.
+
+### Fixed
+
+- `evals/studies/installed-ab`: fixed `run-it-yourself` (`README.md` specifies
+  running from repo root), `claim-coverage` (`375px` token match), and
+  `claim-ci-pending` conditional suffix matcher (`conditionalAfter`).
+- `extras/scripts/megapowers-doctor/doctor.go` and doctor references now expect
+  the manual Claude Code `outputStyle` value `"Megapowers"` instead of the
+  retired plugin-qualified `"megapowers:Megapowers"`.
+- `scripts/cmd/security-lint`: remove dead `.agents/skills` symlink exemption.
+- `docs/advanced/evals.md`: correct native Claude smoke case count from five to
+  six.
+
 ## 0.59.1 - 2026-11-25
 
 ### Changed

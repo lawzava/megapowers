@@ -1,7 +1,7 @@
 # Harness support
 
-Last reviewed: 2026-10-08 (UTC), against Claude Code 2.1.295 and Codex
-0.162.0.
+Last reviewed: 2026-11-08 (UTC), against Claude Code 2.1.296 and Codex
+0.162.1.
 
 Current stable Claude Code and Codex remain the tested plugin install targets.
 The harness-neutral skills and their supporting files may be copied into other
@@ -11,7 +11,7 @@ native agent/reviewer bindings, isolation, permissions and any hooks locally.
 | Capability | Claude Code | Codex |
 |---|---|---|
 | Marketplace metadata | `.claude-plugin/marketplace.json` | `.agents/plugins/marketplace.json` |
-| Plugin manifest | `.claude-plugin/plugin.json` | `.codex-plugin/plugin.json` |
+| Plugin manifest | `.claude-plugin/plugin.json` (plus portable `plugin.json` for Agent Plugins 1.0) | `.codex-plugin/plugin.json` (plus portable `plugin.json` for Agent Plugins 1.0) |
 | Task skills | Supported | Supported |
 | Communication style | No plugin style; optional manual style in repository-only extras | No session-wide plugin style; `humanizing-prose` available on demand |
 | Native agents and parallel work | Direct agents; native team/task coordination when available | Direct agents; native team/task coordination when available |
@@ -23,12 +23,15 @@ native agent/reviewer bindings, isolation, permissions and any hooks locally.
 
 ## Shared contract
 
-Skills use only `name` and a task-triggering `description` of at most 1024
-characters, as plain text. Trigger phrases live in `description`, not
-harness-only fields. `grill-me` and `close-off` require an explicit user request
-in their descriptions. Claude Code and OpenCode rely on that model guidance,
-not an invocation-policy frontmatter flag.
-Codex and OpenCode use `description` for discovery.
+Skills use only `name` and a task-triggering `description` (at most 250
+characters in megapowers to stay within Claude Code's catalog truncation
+ceiling; platform limit 1024), as plain text. Trigger phrases live in
+`description`, not harness-only fields. `grill-me` and `close-off` require an
+explicit user request in their descriptions. Claude Code and OpenCode rely on
+that model guidance, not an invocation-policy frontmatter flag.
+Codex and OpenCode use `description` for discovery. Only shipped skills under
+`plugins/megapowers/skills/` use `SKILL.md` so recursive installers such as
+`npx skills add` never expose archived guides from `extras/`.
 
 OpenCode accepts HTTP skill catalogs, local source paths in its `skills` array,
 or copied skills. This is not a plugin installation. See
@@ -104,6 +107,9 @@ in repository-only [extras](../extras/README.md), outside installed skills.
 The plugin supplies no destructive-command guard, completion gate, effect
 gate, or git discard gate. Harness permissions and OS controls remain the
 enforcement boundary; `verify-and-finish` and `safe-effects` supply guidance.
+Opt-in deterministic enforcement companions for Claude Code hooks, Codex
+`hooks.json`, and OpenCode V2 live separately under repository-only
+`extras/enforcement/`, outside the shipped plugin.
 
 ## Freshness policy
 
