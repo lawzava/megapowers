@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/lawzava/megapowers/internal/paseoprovenance"
 )
 
 const usageText = `usage: go run ./scripts/cmd/opencode-mine [corrections|recall|scorecard] (--workspace DIR | --all-workspaces)
@@ -60,7 +62,9 @@ type message struct {
 	text string
 	ts   time.Time
 	cwd  string
-	// followUp marks a human turn after the first human turn of an OpenCode
+	// task marks the initial task prompt of a Paseo machine-created session.
+	task bool
+	// followUp marks a human turn after the first prompt turn of an OpenCode
 	// root session. closeOffAttached marks a turn that carried an attached
 	// close-off skill.
 	followUp         bool
@@ -73,6 +77,8 @@ type session struct {
 	cwd     string
 	msgs    []message
 	events  []event
+	// True even when the initial task prompt predates --since.
+	machineCreated bool
 }
 
 // An event is a tool action the scorecard counts: a skill load, a megapowers
@@ -98,16 +104,19 @@ type scanStats struct {
 	skippedSessions      int
 	deduplicatedSessions int
 	claudeIDs            map[string]bool
+	machinePromptIDs     map[string]bool
+	paseoProvenance      paseoprovenance.Summary
 	notes                []string
 }
 
 type sourceCounts struct {
-	Status          string `json:"status,omitempty"`
-	Environment     string `json:"environment,omitempty"`
-	SessionsScanned int    `json:"sessions_scanned"`
-	HumanTurns      int    `json:"human_turns"`
-	MachineTurns    int    `json:"machine_turns"`
-	PromptTurns     int    `json:"prompt_turns"`
+	Status                             string `json:"status,omitempty"`
+	Environment                        string `json:"environment,omitempty"`
+	SessionsScanned                    int    `json:"sessions_scanned"`
+	HumanTurns                         int    `json:"human_turns"`
+	MachineTurns                       int    `json:"machine_turns"`
+	PromptTurns                        int    `json:"prompt_turns"`
+	HumanTurnsInMachineCreatedSessions int    `json:"human_turns_in_machine_created_sessions"`
 	// SkillLoads counts skills the model loaded through a tool call.
 	// SkillAttachments counts skill bodies the harness attached to a user
 	// message because its text named the skill; no model call loaded them.
@@ -116,11 +125,14 @@ type sourceCounts struct {
 }
 
 type sourceSummary struct {
-	BySource             map[string]*sourceCounts `json:"by_source"`
-	SkippedSources       int                      `json:"skipped_sources"`
-	PartialSources       int                      `json:"partial_sources"`
-	SkippedSessions      int                      `json:"skipped_sessions"`
-	DeduplicatedSessions int                      `json:"deduplicated_sessions"`
+	BySource                           map[string]*sourceCounts `json:"by_source"`
+	SkippedSources                     int                      `json:"skipped_sources"`
+	PartialSources                     int                      `json:"partial_sources"`
+	SkippedSessions                    int                      `json:"skipped_sessions"`
+	DeduplicatedSessions               int                      `json:"deduplicated_sessions"`
+	MachinePromptTurns                 int                      `json:"machine_prompt_turns"`
+	PaseoProvenance                    paseoprovenance.Summary  `json:"paseo_provenance"`
+	HumanTurnsInMachineCreatedSessions int                      `json:"human_turns_in_machine_created_sessions"`
 }
 
 func (opt options) includes(harness string) bool {
@@ -128,7 +140,14 @@ func (opt options) includes(harness string) bool {
 }
 
 func summarizeSources(opt options, sessions []session, stats scanStats) sourceSummary {
-	r := sourceSummary{BySource: map[string]*sourceCounts{}, SkippedSources: stats.skippedSources, PartialSources: stats.partialSources, SkippedSessions: stats.skippedSessions, DeduplicatedSessions: stats.deduplicatedSessions}
+	r := sourceSummary{
+		BySource:             map[string]*sourceCounts{},
+		SkippedSources:       stats.skippedSources,
+		PartialSources:       stats.partialSources,
+		SkippedSessions:      stats.skippedSessions,
+		DeduplicatedSessions: stats.deduplicatedSessions,
+		PaseoProvenance:      stats.paseoProvenance,
+	}
 	for _, name := range []string{"claude", "codex", "opencode"} {
 		if opt.includes(name) {
 			r.BySource[name] = &sourceCounts{}
@@ -141,10 +160,15 @@ func summarizeSources(opt options, sessions []session, stats scanStats) sourceSu
 			switch msg.role {
 			case "human":
 				c.HumanTurns++
+				if s.machineCreated {
+					c.HumanTurnsInMachineCreatedSessions++
+					r.HumanTurnsInMachineCreatedSessions++
+				}
 			case "machine":
 				c.MachineTurns++
 			case "prompt":
 				c.PromptTurns++
+				r.MachinePromptTurns++
 			}
 		}
 		for _, ev := range s.events {
@@ -172,6 +196,13 @@ func printSources(w io.Writer, r sourceSummary) {
 		}
 	}
 	fmt.Fprintf(w, "sources: skipped %d, partial %d, skipped sessions %d, deduplicated sessions %d\n", r.SkippedSources, r.PartialSources, r.SkippedSessions, r.DeduplicatedSessions)
+	fmt.Fprintf(w, "machine prompt turns: %d\n", r.MachinePromptTurns)
+	p := r.PaseoProvenance
+	fmt.Fprintf(w, "Paseo prompt provenance: records %d, linked %d, unreadable %d\n", p.Records, p.Linked, p.Unreadable)
+	if p.Note != "" {
+		fmt.Fprintln(w, p.Note)
+	}
+	fmt.Fprintf(w, "human turns in machine-created sessions: %d\n", r.HumanTurnsInMachineCreatedSessions)
 }
 
 type example struct {
@@ -476,6 +507,9 @@ func within(path, dir string) bool {
 func loadSessions(opt options, stats *scanStats) []session {
 	var sessions []session
 	stats.claudeIDs = map[string]bool{}
+	stats.machinePromptIDs, stats.paseoProvenance = paseoprovenance.Load(func(provider string) bool {
+		return (provider == "claude" || provider == "codex" || provider == "opencode") && opt.includes(provider)
+	})
 	if opt.includes("opencode") {
 		sessions = append(sessions, loadOpenCode(opt, stats)...)
 	}
@@ -709,6 +743,11 @@ func loadOpenCode(opt options, stats *scanStats) []session {
 			if !child && msg.Type == "user" && !openCodeNotice(msg.Text) && len(msgs) == 1 {
 				// Root user text that is not a notification is human or a
 				// machine-anchored scheduled prompt; both are prompt turns.
+				if !seenPrompt && stats.machinePromptIDs["opencode:"+info.ID] {
+					s.machineCreated = true
+					msgs[0].role = "prompt"
+					msgs[0].task = true
+				}
 				followUp = seenPrompt && msgs[0].role == "human"
 				seenPrompt = true
 			}
@@ -879,10 +918,25 @@ func readFile(path, root, harness string, opt options, stats *scanStats) (sessio
 	codexScoped, codexSubagent, codexExec := false, false, false
 	origin := ""
 	linkedClaude := false
+	firstPrompt, sessionID := true, ""
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		line = bytes.TrimSpace(line)
 		if len(line) > 0 {
+			var provenance struct {
+				Type      string `json:"type"`
+				SessionID string `json:"sessionId"`
+				IsMeta    bool   `json:"isMeta"`
+				Payload   struct {
+					ID string `json:"id"`
+				} `json:"payload"`
+			}
+			_ = json.Unmarshal(line, &provenance)
+			if harness == "claude" && provenance.SessionID != "" {
+				sessionID = provenance.SessionID
+			} else if harness == "codex" && provenance.Type == "session_meta" && provenance.Payload.ID != "" {
+				sessionID = provenance.Payload.ID
+			}
 			var msgs []message
 			var events []event
 			var ok bool
@@ -897,10 +951,7 @@ func readFile(path, root, harness string, opt options, stats *scanStats) (sessio
 						return s, false
 					}
 				}
-				var id struct {
-					SessionID string `json:"sessionId"`
-				}
-				linkedClaude = linkedClaude || json.Unmarshal(line, &id) == nil && stats.claudeIDs[id.SessionID]
+				linkedClaude = linkedClaude || (provenance.SessionID != "" && stats.claudeIDs[provenance.SessionID])
 				// Metadata may carry an ID before the first cwd. Establish the
 				// file's workspace before counting it as a duplicate.
 				if linkedClaude && (opt.all || origin != "") {
@@ -922,6 +973,14 @@ func readFile(path, root, harness string, opt options, stats *scanStats) (sessio
 				stats.skippedLines++
 			}
 			for _, msg := range msgs {
+				if firstPrompt && !provenance.IsMeta && (msg.role == "human" || msg.role == "machine") {
+					firstPrompt = false
+					if stats.machinePromptIDs[harness+":"+sessionID] {
+						s.machineCreated = true
+						msg.role = "prompt"
+						msg.task = true
+					}
+				}
 				if opt.hasSince && (msg.ts.IsZero() || msg.ts.Before(opt.since)) {
 					continue
 				}
@@ -1601,7 +1660,13 @@ func recall(opt options, sessions []session, stats scanStats) recallReport {
 			}
 		}
 		// A scripted run has no typed turn; its first machine prompt still
-		// says what the session was for.
+		// says what the session was for. So does the initial task prompt of
+		// a machine-created session, even when a person replied later.
+		for _, msg := range s.msgs {
+			if msg.task {
+				firstHuman = msg.text
+			}
+		}
 		if firstHuman == "" {
 			firstHuman = firstPrompt
 		}
@@ -1709,15 +1774,16 @@ type runScore struct {
 }
 
 type workspaceScore struct {
-	Workspace   string `json:"workspace"`
-	Sessions    int    `json:"sessions"`
-	HumanTurns  int    `json:"human_turns"`
-	Corrections int    `json:"corrections"`
-	SkillLoads  int    `json:"skill_loads"`
-	GateBlocks  int    `json:"gate_blocks"`
-	Verified    int    `json:"verified"`
-	NotVerified int    `json:"not_verified"`
-	SleepCalls  int    `json:"sleep_calls"`
+	Workspace          string `json:"workspace"`
+	Sessions           int    `json:"sessions"`
+	HumanTurns         int    `json:"human_turns"`
+	Corrections        int    `json:"corrections"`
+	SkillLoads         int    `json:"skill_loads"`
+	GateBlocks         int    `json:"gate_blocks"`
+	Verified           int    `json:"verified"`
+	NotVerified        int    `json:"not_verified"`
+	SleepCalls         int    `json:"sleep_calls"`
+	MachinePromptTurns int    `json:"machine_prompt_turns"`
 	followUpScore
 }
 
@@ -1915,6 +1981,8 @@ func scorecard(opt options, sessions []session, stats scanStats) scorecardReport
 				}
 			case "machine":
 				report.MachineTurns++
+			case "prompt":
+				ws.MachinePromptTurns++
 			case "human":
 				report.HumanTurns++
 				ws.HumanTurns++
