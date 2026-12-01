@@ -23,7 +23,7 @@ import (
 // can interpret the report. Deterministic policy lives here; judgment lives
 // in the megapowers-doctor skill.
 
-const expectedOutputStyle = "megapowers:Megapowers"
+const expectedOutputStyle = "Megapowers"
 
 type doctorReport struct {
 	lines []string
@@ -184,7 +184,7 @@ func doctorClaudeOutputStyle(report *doctorReport, getenv getenvFunc) {
 	}
 	data, err := os.ReadFile(user)
 	if err != nil {
-		report.warn("claude outputStyle: %s not readable (%v); the plugin style is optional, set \"outputStyle\": %q there to enable it", user, err, expectedOutputStyle)
+		report.warn("claude outputStyle: %s not readable (%v); the manual output style is optional, install extras/output-styles/megapowers.md and set \"outputStyle\": %q to enable it", user, err, expectedOutputStyle)
 		return
 	}
 	style, err := outputStyleOf(data)
@@ -193,7 +193,7 @@ func doctorClaudeOutputStyle(report *doctorReport, getenv getenvFunc) {
 		return
 	}
 	if style == "" {
-		report.warn("claude outputStyle: not set in %s; the plugin style is optional, set \"outputStyle\": %q to enable it", user, expectedOutputStyle)
+		report.warn("claude outputStyle: not set in %s; the manual output style is optional, set \"outputStyle\": %q to enable it", user, expectedOutputStyle)
 		return
 	}
 	reportClaudeStyle(report, style, user)
@@ -212,7 +212,7 @@ func reportClaudeStyle(report *doctorReport, style, source string) {
 		report.add("claude outputStyle: %s (OK, %s)", style, source)
 		return
 	}
-	report.warn("claude outputStyle: %s in %s; the plugin style resolves only as %q (bare \"Megapowers\" is silently ignored)", style, source, expectedOutputStyle)
+	report.warn("claude outputStyle: %s in %s; the manual style resolves as %q (the retired plugin-qualified \"megapowers:Megapowers\" no longer resolves)", style, source, expectedOutputStyle)
 }
 
 // doctorNow is replaceable so registry expiry tests do not depend on the clock.

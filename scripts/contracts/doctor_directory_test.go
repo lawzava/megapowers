@@ -33,10 +33,10 @@ func TestDoctorSkillReferencesResolveWithoutHooks(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(plugin, ".codex-plugin", "plugin.json")); err != nil {
 		t.Fatalf("version file unreachable from plugin root: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dst, "SKILL.md")); err != nil {
-		t.Fatalf("skill is not listable as a sibling: %v", err)
+	if _, err := os.Stat(filepath.Join(dst, "GUIDE.md")); err != nil {
+		t.Fatalf("doctor guide is not listable as a sibling: %v", err)
 	}
-	for _, rel := range []string{"SKILL.md", "references/directory-edition.md", "references/fixes.md"} {
+	for _, rel := range []string{"GUIDE.md", "references/directory-edition.md", "references/fixes.md"} {
 		body, err := os.ReadFile(filepath.Join(dst, filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +52,7 @@ func TestDoctorSkillReferencesResolveWithoutHooks(t *testing.T) {
 			}
 		}
 	}
-	refs := regexp.MustCompile(`references/[a-z-]+\.md`).FindAllString(read(t, root, doctorSkillRel+"/SKILL.md"), -1)
+	refs := regexp.MustCompile(`references/[a-z-]+\.md`).FindAllString(read(t, root, doctorSkillRel+"/GUIDE.md"), -1)
 	if len(refs) < 2 {
 		t.Fatalf("expected the skill to name its references, got %v", refs)
 	}

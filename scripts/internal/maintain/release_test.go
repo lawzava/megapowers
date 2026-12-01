@@ -168,6 +168,8 @@ func newReleaseFixture(t *testing.T) (string, string) {
 	}
 	os.WriteFile(filepath.Join(repo, "CHANGELOG.md"), []byte("# Changelog\n\n## 1.2.3 - test\n"), 0o644)
 	manifest := []byte(`{"name":"megapowers","version":"1.2.3"}`)
+	agentManifest := []byte(`{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3"}`)
+	os.WriteFile(filepath.Join(repo, "plugins/megapowers/plugin.json"), agentManifest, 0o644)
 	os.WriteFile(filepath.Join(repo, "plugins/megapowers/.claude-plugin/plugin.json"), manifest, 0o644)
 	os.WriteFile(filepath.Join(repo, "plugins/megapowers/.codex-plugin/plugin.json"), manifest, 0o644)
 	testBinary, err := os.Executable()

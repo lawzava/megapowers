@@ -77,7 +77,7 @@ func TestDoctorInstallationDiagnostics(t *testing.T) {
 	project := claudeProjectSlug.ReplaceAllString(workspace, "-")
 	write(home, filepath.Join(".claude/projects", project, "s.jsonl"), strings.Join(skillReadTrace(t, "Skill", `{"skill":"megapowers:verify-and-finish"}`, "Launching skill", false), "\n")+"\n")
 	write(home, ".claude/settings.json", `{"outputStyle":"Other"}`)
-	write(workspace, ".claude/settings.json", `{"outputStyle":"megapowers:Megapowers"}`)
+	write(workspace, ".claude/settings.json", `{"outputStyle":"Megapowers"}`)
 	write(home, ".config/megapowers/agent-capabilities.md", "expires_at: 2000-01-01\n")
 	write(home, ".claude/plugins/marketplaces/megapowers/plugins/megapowers/.claude-plugin/plugin.json", `{"version":"2.0.0"}`)
 	cmd := exec.Command("go", "run", script, "--root", root)

@@ -43,6 +43,7 @@ var requiredSkillFacts = map[string][]string{
 		"failing test",
 		"do not create new directories",
 		"references/design-red-flags.md",
+		"references/migrations.md",
 		"vertical",
 		"expand",
 		"consumes and produces",
@@ -60,7 +61,7 @@ var requiredSkillFacts = map[string][]string{
 	},
 	"humanizing-prose": {
 		"their own voice", "without bold labels",
-		"megapowers output style",
+		"separate communication or output style",
 		"every recommendation",
 	},
 	"independent-review": {
@@ -82,7 +83,7 @@ var requiredSkillFacts = map[string][]string{
 		"user action",
 	},
 	"megapowers-doctor": {
-		"scripts/doctor.go",
+		"extras/scripts/megapowers-doctor/doctor.go",
 		"doctor",
 		"WARN",
 		"references/fixes.md",
@@ -135,9 +136,19 @@ var requiredSkillFacts = map[string][]string{
 		"never weaken",
 		"references/handoff.md",
 		"references/verification-driver.md",
+		"references/visual-qa.md",
 		"rerun relevant checks after a rebase",
 		"scope creep",
 		"known positive",
+	},
+	"work-sync": {
+		"primary sources",
+		"decisions needed",
+		"active blockers",
+		"verified progress",
+		"open commitments",
+		"safe-effects",
+		"humanizing-prose",
 	},
 	"writing-agent-instructions": {
 		"references/skills.md",
@@ -173,12 +184,13 @@ func normalized(body string) string {
 	return strings.ToLower(strings.Join(strings.Fields(body), " "))
 }
 
-// The bare style name left the Claude Code style silently off for 20 days, so
-// the doctor's fix must name the plugin-qualified value.
-func TestDoctorFixesNameQualifiedStyle(t *testing.T) {
+// The manual Claude Code output style installs into ~/.claude/output-styles/
+// and resolves as "Megapowers" (the old plugin-qualified "megapowers:Megapowers"
+// was removed in v0.55.3).
+func TestDoctorFixesNameManualStyle(t *testing.T) {
 	root := repoRoot(t)
 	fixes := read(t, root, "extras/skills/megapowers-doctor/references/fixes.md")
-	requireContains(t, fixes, `"outputStyle": "megapowers:Megapowers"`, "doctor fixes")
+	requireContains(t, fixes, `"outputStyle": "Megapowers"`, "doctor fixes")
 }
 
 func TestSkillRequiredFacts(t *testing.T) {

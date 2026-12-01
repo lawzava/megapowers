@@ -8,10 +8,10 @@ metadata:
 
 # Megapowers Doctor
 
-The plugin root is two directories above this skill. With Go 1.25 or newer, run:
+From a megapowers checkout with Go 1.25 or newer, run:
 
 ```bash
-go run "<plugin root>/skills/megapowers-doctor/scripts/doctor.go" --root "<plugin root>" --harness "<harness>"
+go run ./extras/scripts/megapowers-doctor/doctor.go --root ./plugins/megapowers --harness "<harness>"
 ```
 
 Set `<harness>` using [harness invocation](references/invocation.md).

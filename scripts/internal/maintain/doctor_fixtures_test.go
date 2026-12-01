@@ -108,7 +108,7 @@ func writeClaudeSettings(t *testing.T, home, body string) {
 
 func TestDoctorCountsSkillLoadsInTheWorkspace(t *testing.T) {
 	home := t.TempDir()
-	writeClaudeSettings(t, home, `{"outputStyle":"megapowers:Megapowers"}`)
+	writeClaudeSettings(t, home, `{"outputStyle":"Megapowers"}`)
 	doctorWrite(t, filepath.Join(home, ".claude", "projects", "-work-app", "s1.jsonl"),
 		strings.Join(skillReadTrace(t, "Skill", `{"skill":"megapowers:verify-and-finish"}`, "Launching skill: megapowers:verify-and-finish", false), "\n")+"\n")
 	doctorWrite(t, filepath.Join(home, ".claude", "projects", "-work-other", "s2.jsonl"),
@@ -180,7 +180,7 @@ func TestDoctorCountsSkillLoadsFromGitRootAndCwd(t *testing.T) {
 
 func TestDoctorMatchesCodexWorkspaceByValue(t *testing.T) {
 	home := t.TempDir()
-	writeClaudeSettings(t, home, `{"outputStyle":"megapowers:Megapowers"}`)
+	writeClaudeSettings(t, home, `{"outputStyle":"Megapowers"}`)
 	day := time.Now().Format("2006/01/02")
 	sessions := filepath.Join(home, ".codex", "sessions", filepath.FromSlash(day))
 	load := `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<skill>\n<name>megapowers:safe-effects</name>\n<path>/p/skills/safe-effects/SKILL.md</path>\n# Safe Effects\nCheck the target."}]}}` + "\n"
@@ -201,9 +201,9 @@ func TestDoctorMatchesCodexWorkspaceByValue(t *testing.T) {
 func TestDoctorUsesUserprofileWhenHomeIsUnset(t *testing.T) {
 	// Windows sets USERPROFILE and leaves HOME unset.
 	profile := t.TempDir()
-	writeClaudeSettings(t, profile, `{"outputStyle":"megapowers:Megapowers"}`)
+	writeClaudeSettings(t, profile, `{"outputStyle":"Megapowers"}`)
 	report := doctorOutput(t, map[string]string{"USERPROFILE": profile, "MEGAPOWERS_HARNESS": "claude", "MEGAPOWERS_PLUGIN_ROOT": doctorPluginRoot(t)})
-	if strings.Contains(report, "cannot locate settings.json") || !strings.Contains(report, "outputStyle: megapowers:Megapowers") {
+	if strings.Contains(report, "cannot locate settings.json") || !strings.Contains(report, "outputStyle: Megapowers (OK") {
 		t.Fatalf("doctor must read settings under USERPROFILE:\n%s", report)
 	}
 	if !strings.Contains(report, "agent registry: none") {
@@ -253,11 +253,11 @@ func TestDoctorAcceptsTheFilledRegistryTemplate(t *testing.T) {
 
 func TestDoctorWarnsOnWrongOutputStyleValue(t *testing.T) {
 	home := t.TempDir()
-	writeClaudeSettings(t, home, `{"outputStyle":"Megapowers"}`)
+	writeClaudeSettings(t, home, `{"outputStyle":"megapowers:Megapowers"}`)
 	env := map[string]string{"HOME": home, "MEGAPOWERS_HARNESS": "claude", "MEGAPOWERS_PLUGIN_ROOT": doctorPluginRoot(t)}
 	report := doctorOutput(t, env)
-	if !strings.Contains(report, "WARN") || !strings.Contains(report, `outputStyle: Megapowers`) || !strings.Contains(report, "megapowers:Megapowers") {
-		t.Fatalf("doctor must report the actual value and the expected one:\n%s", report)
+	if !strings.Contains(report, "WARN") || !strings.Contains(report, `outputStyle: megapowers:Megapowers`) || !strings.Contains(report, `"Megapowers"`) {
+		t.Fatalf("doctor must warn on retired plugin-qualified style and name manual value:\n%s", report)
 	}
 }
 

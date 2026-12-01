@@ -170,6 +170,15 @@ func runValidate(ctx context.Context, root string, args []string, stdout, stderr
 	} else {
 		fail++
 	}
+	nodeTestPath := filepath.Join(root, "extras/enforcement/opencode/megapowers-enforce.test.mjs")
+	if _, err := os.Stat(nodeTestPath); err != nil {
+		fmt.Fprintf(stderr, "  FAIL OpenCode enforcement plugin tests (missing %s)\n", nodeTestPath)
+		fail++
+	} else if executable("node") {
+		run(validation{"OpenCode enforcement plugin tests", 30 * time.Second, []string{"node", "--test", "extras/enforcement/opencode/megapowers-enforce.test.mjs"}})
+	} else {
+		fmt.Fprintln(stderr, "SKIPPED: OpenCode enforcement plugin tests (node not installed)")
+	}
 	if executable("claude") {
 		run(validation{"Claude marketplace strict validation", 90 * time.Second, []string{"claude", "plugin", "validate", "--strict", ".claude-plugin/marketplace.json"}})
 		run(validation{"Claude plugin strict validation", 90 * time.Second, []string{"claude", "plugin", "validate", "--strict", "plugins/megapowers"}})
@@ -322,6 +331,9 @@ func validateManifestContract(root string) error {
 	if err != nil || claudeVersion != codexVersion {
 		return fmt.Errorf("plugin manifest versions differ")
 	}
+	if err := validateAgentPluginManifest(root, claudeVersion); err != nil {
+		return err
+	}
 	changelog, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil || !bytes.Contains(changelog, []byte("## "+claudeVersion+" - ")) {
 		return fmt.Errorf("CHANGELOG.md has no entry for %s", claudeVersion)
@@ -339,6 +351,135 @@ func validateManifestContract(root string) error {
 	}
 	if len(plugins) != 1 || !plugins["megapowers"] {
 		return fmt.Errorf("tracked plugins differ from megapowers")
+	}
+	return nil
+}
+
+const agentPluginsSchemaV1 = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+
+func validAgentPluginName(name string) bool {
+	if len(name) < 1 || len(name) > 64 {
+		return false
+	}
+	if strings.Contains(name, "--") || strings.Contains(name, "..") {
+		return false
+	}
+	isAlnum := func(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') }
+	if !isAlnum(name[0]) || !isAlnum(name[len(name)-1]) {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !isAlnum(c) && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func decodeExactJSONString(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", fmt.Errorf("expected JSON string, got %s", string(trimmed))
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
+func validateAgentPluginManifest(root, expectedVersion string) error {
+	path := filepath.Join(root, "plugins/megapowers/plugin.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("Agent Plugins 1.0 manifest missing: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var raw map[string]json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		return fmt.Errorf("plugins/megapowers/plugin.json: %w", err)
+	}
+	if raw == nil {
+		return fmt.Errorf("plugins/megapowers/plugin.json: manifest must be a JSON object")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return fmt.Errorf("plugins/megapowers/plugin.json: unexpected trailing JSON data")
+	}
+	allowedKeys := map[string]bool{
+		"$schema":     true,
+		"name":        true,
+		"version":     true,
+		"description": true,
+		"author":      true,
+		"homepage":    true,
+		"repository":  true,
+		"license":     true,
+		"keywords":    true,
+	}
+	for key, val := range raw {
+		if !allowedKeys[key] {
+			return fmt.Errorf("plugins/megapowers/plugin.json: disallowed or case-mismatched property %q", key)
+		}
+		if bytes.Equal(bytes.TrimSpace(val), []byte("null")) {
+			return fmt.Errorf("plugins/megapowers/plugin.json: property %q must not be null", key)
+		}
+	}
+	for _, stringKey := range []string{"$schema", "name", "version", "description", "homepage", "repository", "license"} {
+		val, present := raw[stringKey]
+		if !present {
+			continue
+		}
+		if _, err := decodeExactJSONString(val); err != nil {
+			return fmt.Errorf("plugins/megapowers/plugin.json: %s: %w", stringKey, err)
+		}
+	}
+	if authorRaw, present := raw["author"]; present {
+		trimmed := bytes.TrimSpace(authorRaw)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			return fmt.Errorf("plugins/megapowers/plugin.json: author must be a JSON object")
+		}
+		var author map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &author); err != nil {
+			return fmt.Errorf("plugins/megapowers/plugin.json: author: %w", err)
+		}
+		allowedAuthor := map[string]bool{"name": true, "email": true, "url": true}
+		for ak, av := range author {
+			if !allowedAuthor[ak] {
+				return fmt.Errorf("plugins/megapowers/plugin.json: author has disallowed property %q", ak)
+			}
+			if _, err := decodeExactJSONString(av); err != nil {
+				return fmt.Errorf("plugins/megapowers/plugin.json: author.%s: %w", ak, err)
+			}
+		}
+	}
+	if kwRaw, present := raw["keywords"]; present {
+		trimmed := bytes.TrimSpace(kwRaw)
+		if len(trimmed) == 0 || trimmed[0] != '[' {
+			return fmt.Errorf("plugins/megapowers/plugin.json: keywords must be a JSON array of strings")
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return fmt.Errorf("plugins/megapowers/plugin.json: keywords: %w", err)
+		}
+		for i, item := range items {
+			if _, err := decodeExactJSONString(item); err != nil {
+				return fmt.Errorf("plugins/megapowers/plugin.json: keywords[%d]: %w", i, err)
+			}
+		}
+	}
+	schema, err := decodeExactJSONString(raw["$schema"])
+	if err != nil || schema != agentPluginsSchemaV1 {
+		return fmt.Errorf("plugins/megapowers/plugin.json: $schema=%q, want %q", schema, agentPluginsSchemaV1)
+	}
+	name, err := decodeExactJSONString(raw["name"])
+	if err != nil || !validAgentPluginName(name) || name != "megapowers" {
+		return fmt.Errorf("plugins/megapowers/plugin.json: name=%q, want megapowers", name)
+	}
+	version, err := decodeExactJSONString(raw["version"])
+	if err != nil || version != expectedVersion {
+		return fmt.Errorf("plugins/megapowers/plugin.json: version=%q, want %q", version, expectedVersion)
 	}
 	return nil
 }

@@ -44,6 +44,7 @@ func runRelease(ctx context.Context, root string, args []string, stdout, stderr 
 		return 2
 	}
 	for _, rel := range []string{
+		"plugins/megapowers/plugin.json",
 		"plugins/megapowers/.claude-plugin/plugin.json",
 		"plugins/megapowers/.codex-plugin/plugin.json",
 	} {

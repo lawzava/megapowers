@@ -12,8 +12,9 @@ Never claim a command ran when it did not.
 3. List sibling directories under `<plugin root>/skills/` that contain a
    `SKILL.md`. Name any directory without one.
 4. On Claude Code, inspect the effective `outputStyle` setting. The optional
-   plugin style resolves as `megapowers:Megapowers`. The directory edition
-   omits this Claude Code component.
+   manual style resolves as `Megapowers` after copying
+   `extras/output-styles/megapowers.md` into `~/.claude/output-styles/`. The
+   shipped plugin omits this Claude Code component.
 5. Inspect successful body-load records in available session traces. Say when
    traces or counts are unavailable; do not infer them from skill listings.
 

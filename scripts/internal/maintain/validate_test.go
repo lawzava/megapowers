@@ -119,6 +119,7 @@ func newValidateFixture(t *testing.T) (string, string) {
 		"evals",
 		"internal",
 		"extras",
+		"extras/enforcement/opencode",
 	}
 	for _, rel := range dirs {
 		if err := os.MkdirAll(filepath.Join(repo, filepath.FromSlash(rel)), 0o755); err != nil {
@@ -133,6 +134,8 @@ func newValidateFixture(t *testing.T) (string, string) {
 	write(".claude-plugin/marketplace.json", `{"name":"megapowers","plugins":[{"name":"megapowers","source":"./plugins/megapowers"}]}`)
 	write(".agents/plugins/marketplace.json", `{"name":"megapowers","plugins":[{"name":"megapowers","source":{"source":"local","path":"./plugins/megapowers"}}]}`)
 	manifest := `{"name":"megapowers","version":"1.2.3"}`
+	agentManifest := `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3"}`
+	write("plugins/megapowers/plugin.json", agentManifest)
 	write("plugins/megapowers/.claude-plugin/plugin.json", manifest)
 	write("plugins/megapowers/.codex-plugin/plugin.json", manifest)
 	write("CHANGELOG.md", "# Changelog\n\n## 1.2.3 - test\n")
@@ -145,6 +148,7 @@ func newValidateFixture(t *testing.T) (string, string) {
 	write(openCodeIndexPath, string(index))
 	write("scripts/dummy.go", "package dummy\n")
 	write("scripts/dummy.sh", "#!/bin/sh\necho ok\n")
+	write("extras/enforcement/opencode/megapowers-enforce.test.mjs", "// fixture\n")
 	if err := os.Chmod(filepath.Join(repo, "scripts/dummy.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +162,7 @@ func newValidateFixture(t *testing.T) (string, string) {
 	if err := os.Mkdir(fakeBin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"go", "claude"} {
+	for _, name := range []string{"go", "claude", "node"} {
 		if err := os.WriteFile(filepath.Join(fakeBin, name), data, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -196,5 +200,43 @@ func TestDiscoverGoFilesWithoutLegacyHookTests(t *testing.T) {
 	}
 	if len(files) != 4 {
 		t.Fatalf("discovered %d files, want 4", len(files))
+	}
+}
+
+func TestValidateAgentPluginManifestRejectsInvalidFields(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		ok   bool
+	}{
+		{"valid minimal", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3"}`, true},
+		{"unknown property", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3","hooks":{}}`, false},
+		{"extensions rejected for passive plugin", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3","extensions":{"com.example":{"hooks":{}}}}`, false},
+		{"wrong field type keywords", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3","keywords":42}`, false},
+		{"null keywords", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3","keywords":null}`, false},
+		{"null keyword element", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"1.2.3","keywords":["ok",null]}`, false},
+		{"case variant key", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","Name":"megapowers","version":"1.2.3"}`, false},
+		{"wrong schema", `{"$schema":"https://agent-plugins.org/schemas/0.9.0/plugin.schema.json","name":"megapowers","version":"1.2.3"}`, false},
+		{"version mismatch", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"megapowers","version":"9.9.9"}`, false},
+		{"wrong name", `{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"other","version":"1.2.3"}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "plugins", "megapowers")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := validateAgentPluginManifest(root, "1.2.3")
+			if tc.ok && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !tc.ok && err == nil {
+				t.Fatalf("expected failure for %s", tc.name)
+			}
+		})
 	}
 }

@@ -8,16 +8,18 @@ orchestration daemon, or vendor choice.
 
 ## Contents
 
-- `skills/`: one skill per task type: orchestration, structured interviews,
-  research, design, implementation with language-specific code judgment,
-  debugging, verification, actions with real-world side effects, long
-  unattended runs, independent review, prose, and writing agent instructions
-  (including current-session retrospectives and memory hygiene).
+- `skills/`: one skill per task type: orchestration, structured interviews
+  (`grill-me`), research, design (with zero-downtime migration guidance),
+  implementation with language-specific code judgment, debugging, verification
+  (with browser visual QA guidance), actions with real-world side effects, long
+  unattended runs, end-of-session close-off (`close-off`), independent review,
+  live work syncs and decision briefs (`work-sync`), prose, and writing agent
+  instructions (including current-session retrospectives and memory hygiene).
   `skills/catalog.json` records whether each skill is stable or experimental,
   since portable skill frontmatter has no field for that.
-- `skills/index.json`: the OpenCode HTTP catalog for all 13 skills and their files.
-- `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`: plugin
-  metadata for each harness.
+- `skills/index.json`: the OpenCode HTTP catalog for all 14 skills and their files.
+- `plugin.json` (Agent Plugins 1.0), `.claude-plugin/plugin.json`, and
+  `.codex-plugin/plugin.json`: plugin metadata for each harness.
 
 ## Communication style
 
@@ -32,9 +34,16 @@ no Go runtime. Optional helpers and setup skills stay in repository-only extras.
 
 ## Install
 
-Add the repository marketplace at the `release` branch, then install
-`megapowers@megapowers`. The complete commands, fresh-session checks, and
-diagnosis steps are in
+In Claude Code 2.1.275 or later, install directly from the marketplace:
+
+```text
+/plugin install megapowers --marketplace lawzava/megapowers
+```
+
+Or add the repository marketplace at the `release` branch, then install
+`megapowers@megapowers`. The complete commands for Claude Code, Codex, OpenCode,
+Agent Plugins 1.0, and `skills.sh`, plus fresh-session checks and diagnosis
+steps, are in
 [the installation guide](https://github.com/lawzava/megapowers/blob/main/docs/install.md).
 
 ## Security

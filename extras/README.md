@@ -18,11 +18,13 @@ them. Contract tests live under `scripts/contracts/` and
 
 ## Skills
 
-`skills/megapowers-doctor/`, `skills/upgrading-megapowers/`, and
-`skills/mcp-setup/` retain their original text for repository-only use. Their
-old plugin-relative helper paths are historical; run helpers from `extras/scripts/`
-as shown above and supply the plugin root explicitly. These skills are not
-part of the supported shipped set.
+`skills/megapowers-doctor/GUIDE.md`, `skills/upgrading-megapowers/GUIDE.md`, and
+`skills/mcp-setup/GUIDE.md` retain their original text for repository-only use.
+They use `GUIDE.md` instead of `SKILL.md` so recursive installers such as
+`npx skills add` discover only the 14 shipped skills under
+`plugins/megapowers/skills/`. Their old plugin-relative helper paths are
+historical; run helpers from `extras/scripts/` as shown above and supply the
+plugin root explicitly. These guides are not part of the supported shipped set.
 
 ## Instruction references and templates
 
@@ -38,6 +40,17 @@ of the plugin in 0.56.1:
 These references and templates do not ship with the plugin or its HTTP skill
 catalog. The learning loop links to the shared retrospective and memory-hygiene
 references that remain in the plugin source tree.
+
+## Deterministic enforcement companions
+
+Optional opt-in hooks and plugins live under
+[enforcement/](enforcement/README.md), strictly outside `plugins/megapowers/`:
+
+- `enforcement/cmd/megapowers-enforce/`: shared stdlib Go hook CLI for Claude
+  Code (`enforcement/claude/hooks.json`) and Codex CLI
+  (`enforcement/codex/hooks.json`).
+- `enforcement/opencode/megapowers-enforce.mjs`: zero-dependency OpenCode V2
+  ESM plugin with `node --test` coverage.
 
 ## Output style
 
