@@ -1,6 +1,6 @@
 ---
 name: autonomous-run
-description: "Use when an approved goal must continue unattended across steps, milestones, context resets, or sessions: overnight runs, resuming an approved goal, or babysitting a PR through CI fixes and review comments until merge-ready. Not for one bounded task."
+description: "Use when an approved goal must run unattended across steps, milestones, context resets, or sessions: overnight runs, resuming goals, or babysitting a PR through CI and review until merge-ready. Not for one bounded task."
 ---
 
 # Autonomous Run

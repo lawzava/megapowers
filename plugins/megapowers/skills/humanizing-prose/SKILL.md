@@ -1,13 +1,13 @@
 ---
 name: humanizing-prose
-description: "Use when drafting, rewriting, editing, or preserving human-facing prose for clarity, attribution, proportion, or the user's own style. Covers make it read human, remove AI slop or robotic phrasing, no em dashes, tighten this doc, write normally, and explain it to a non-engineer. Applies to announcements, blog posts, PR descriptions, Slack messages, Linear or Jira comments, and ticket descriptions. Do not select merely because other work ends with a response."
+description: "Draft or edit human-facing prose for clarity, attribution, and the user's voice (no AI slop or em dashes). Load for announcements, posts, emails, Slack, Linear/Jira comments, or docs. Not for ordinary assistant replies or PR verification bodies."
 ---
 
 # Humanizing Prose
 
-With the megapowers output style active, this skill replaces its length,
-sentence, and opening defaults; attribution and specific-evaluation rules
-still apply.
+If a separate communication or output style is active, this skill replaces its
+length, sentence, and opening defaults; attribution and specific-evaluation
+rules still apply.
 
 Identify the speaker, recipient, purpose, and what is already settled. Ask for
 missing context only when it changes the substance. Write from an established

@@ -55,9 +55,9 @@ func run(t *testing.T, root string, env []string, name string, args ...string) (
 	cmd := exec.Command(name, args...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), env...)
-	// session-mine reads Paseo records under the home directory. Keep the
-	// caller's own records out of a case that sets no home.
-	if filepath.Base(name) == "session-mine" && !slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "HOME=") }) {
+	// session-mine and opencode-mine read Paseo records under the home directory.
+	// Keep the caller's own records out of a case that sets no home.
+	if base := filepath.Base(name); (base == "session-mine" || base == "opencode-mine") && !slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "HOME=") }) {
 		cmd.Env = append(cmd.Env, "HOME="+t.TempDir())
 	}
 	var output bytes.Buffer
@@ -288,8 +288,12 @@ func TestSkillContracts(t *testing.T) {
 				t.Errorf("%s has unsupported frontmatter key %s", rel, field)
 			}
 		}
-		if listed := len([]rune(fields["description"])); listed > 1024 {
-			t.Errorf("%s description is %d characters, limit 1024", rel, listed)
+		if listed := len([]rune(fields["description"])); listed > 250 {
+			t.Errorf("%s description is %d characters, limit 250 (listing-truncation budget)", rel, listed)
+		}
+		descLower := strings.ToLower(fields["description"])
+		if !strings.Contains(descLower, "not for ") && !strings.Contains(descLower, "use only when the user explicitly asks") {
+			t.Errorf("%s description lacks a negative trigger boundary (\"Not for ...\") or explicit-only guard", rel)
 		}
 		words := len(strings.Fields(skillBody))
 		totalWords += words

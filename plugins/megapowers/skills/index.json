@@ -23,6 +23,7 @@
       "files": [
         "SKILL.md",
         "references/design-red-flags.md",
+        "references/migrations.md",
         "references/openspec.md",
         "references/task-contracts.md"
       ]
@@ -104,7 +105,15 @@
         "references/handoff.md",
         "references/pr-body.md",
         "references/run-receipt.md",
-        "references/verification-driver.md"
+        "references/verification-driver.md",
+        "references/visual-qa.md"
+      ]
+    },
+    {
+      "name": "work-sync",
+      "version": "0.59.1",
+      "files": [
+        "SKILL.md"
       ]
     },
     {

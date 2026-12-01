@@ -12,11 +12,14 @@ A lane is one independent piece of work that a single agent can own.
 | One clear, bounded change | Work inline. Load the task skill that supplies the missing discipline. |
 | One bounded output-only investigation | Consider one fresh-context agent when it saves lead context. Return `verdict`, `evidence`, `uncertainty`, and `next`, not the raw payload. |
 | Unclear behavior, interface, risk, or acceptance check | Use `design-and-plan`. |
+| Explicit request to stress-test a plan or decision before acting | Use `grill-me` (explicit invocation only). |
 | Several disjoint deliverables | Consider native agents with explicit, non-overlapping ownership. |
 | Four or more durable lanes, dependencies, or repeated follow-ups | Use native team or task coordination when the harness provides it. Otherwise use staged waves. |
 | Ordinary handoff, takeover, or harness switch | Inspect current state inline and use `verify-and-finish`; earlier approvals do not transfer. |
+| Explicit request to confirm completion, record learnings, and clean up the session | Use `close-off` (explicit invocation only). |
 | An approved goal that must survive interruption | Use a native goal plus `autonomous-run` checkpoints. |
 | Historical rationale or contested evidence | Use `evidence-research`; research does not authorize a change or publication. |
+| Daily/weekly rollup, ops check-in, decision brief, or cross-channel sync | Use `work-sync`; briefs never authorize sending or mutating trackers. |
 | Residual high-stakes uncertainty after executable checks | Use `independent-review`. |
 | Deploy, message, migration, charge, destructive query, or external write | Use `safe-effects` before execution. |
 
@@ -155,6 +158,7 @@ or process loss under a currently approved autonomous goal:
   evidence, delegate ownership, remaining approved side effects, blocker, and
   next safe command.
 - `journal.jsonl` records observed transitions and their evidence.
+- `handoff.md` captures a concise cross-session resume brief when transferring work.
 
 Update durable state at real transitions, not every turn. On resume, reconcile
 repository, worktree, branch, HEAD, runtime, and external state before acting.

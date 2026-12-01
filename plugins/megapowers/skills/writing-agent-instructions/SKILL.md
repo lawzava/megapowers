@@ -1,6 +1,6 @@
 ---
 name: writing-agent-instructions
-description: "Use when creating, revising, or auditing skills, AGENTS.md, CLAUDE.md, nested project instructions, or native harness memory. Covers skill triggers, progressive disclosure, harness-aware scope, behavioral validation, session retrospectives, auditing or pruning stale memory, and turning repeated agent mistakes into instruction or tooling changes."
+description: "Create, revise, or audit skills, AGENTS.md, CLAUDE.md, or native memory: triggers, progressive disclosure, evals, retrospectives, memory pruning, and turning mistakes into checks. Not for user READMEs, API docs, or code comments."
 ---
 
 # Writing Agent Instructions

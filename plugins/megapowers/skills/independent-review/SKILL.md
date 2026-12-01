@@ -1,6 +1,6 @@
 ---
 name: independent-review
-description: "For high-stakes changes involving security, auth, billing, concurrency, data integrity, or migrations, use the configured or required independent reviewer before merge; tests or queued review are not approval. Follow reviewer and disclosure authority without re-asking within scope or silently substituting models. Load to prepare, dispatch, or adjudicate an independent review or second opinion, not routine self-checks or review status."
+description: "Require an independent reviewer before merge on security, auth, billing, concurrency, migrations, or data integrity; tests are not approval. Load to prepare, dispatch, or adjudicate independent review. Not for routine self-checks."
 ---
 
 # Independent Review

@@ -6,7 +6,9 @@ Require this return from each reviewer, native or external:
 verdict: pass | fail
 scope.creep: [] # unrequested changes, drive-by refactors, new dependencies
 scope.shrink: [] # stubs, TODOs, weakened/skipped/deleted tests,
-                 # loosened assertions, unconfirmed acceptance items
+                 # loosened assertions, unconfirmed acceptance items,
+                 # and any comment, doc line or instruction justifying a
+                 # workaround, skipped check or known-wrong pattern
 findings:
   - severity: blocker | major | nit
     file: repo-relative path
@@ -24,5 +26,5 @@ concrete disproof for false positives and fix real failures before approval.
 Set the correction-round cap before dispatch and retain it across fresh agents.
 A spent budget leaves unresolved findings open for the user. Start a fresh
 agent per correction round with the original brief plus all later directives;
-review only fixes, affected boundaries and new evidence. See
-[correction rounds](../../independent-review/references/correction-rounds.md).
+review only fixes, affected boundaries and new evidence. Follow the
+correction-round guidance in `independent-review`.

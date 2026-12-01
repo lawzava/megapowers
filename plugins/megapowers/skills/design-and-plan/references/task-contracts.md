@@ -4,7 +4,7 @@ Keep the existing task ID, owned files, prerequisites, consumes/produces
 contracts, verification commands and disjoint ownership. Add only:
 
 - **Fence:** repo-relative exact files, `dir/` prefixes or `*` patterns, using
-  the [fence syntax](../../orchestrating/references/fences.md). Define ownership
+  the fence syntax defined in `orchestrating`. Define ownership
   before dispatch, not after seeing the worker's patch.
 - **Out-of-scope:** the changes this task must not make, even inside its fence.
 - **Acceptance:** one exact repo-relative command per acceptance item, run from

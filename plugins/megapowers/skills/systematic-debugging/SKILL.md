@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: "For unknown failures, inspect raw diagnostics and test a cause before fixes or mitigation; missing evidence means inconclusive diagnosis. Load for reproduction, competing causes, flakiness, cross-system failures, or performance investigation. A known-cause fix or clear diagnostic with an established remedy needs no full workflow unless a harness, sandbox, permission layer, or truncated output could explain it."
+description: "For unknown failures, inspect raw diagnostics and prove the cause before editing; missing evidence means inconclusive diagnosis. Load for flakiness, competing causes, cross-system bugs, or profiling. Not for clear known-cause fixes."
 ---
 
 # Systematic Debugging

@@ -1,6 +1,6 @@
 ---
 name: close-off
-description: "Use only when the user explicitly asks to close off the session to confirm completion, record learnings, and clean up what the session started. Covers close off, close out the session, end-of-session cleanup, and wrap up and clean up."
+description: "Use only when the user explicitly asks to close off the session: confirm completion, record learnings, and clean up what the session started. Covers close off, close out, end-of-session cleanup, and wrap up."
 ---
 
 # Close Off
@@ -10,8 +10,8 @@ the current session. Report readiness only.
 
 ## 1. Confirm the task is complete
 
-Apply [verify-and-finish](../verify-and-finish/SKILL.md) to the session's task.
-If in-scope work remains, do it, then run verify-and-finish again. An item you
+Apply `verify-and-finish` to the session's task.
+If in-scope work remains, do it, then run `verify-and-finish` again. An item you
 left deferred or skipped that is inside the user's request is in-scope work.
 Recheck its premise with one command. Then do it, or ask the user with the
 question tool, or in the reply if it is unavailable. Never report ready while
@@ -20,13 +20,13 @@ skip steps 2 to 4, and never say the session is ready.
 
 ## 2. Record the learnings
 
-Write what this session taught that a later session needs into the project's
-learning surface: instruction files, learning log, or native memory. Use the
-narrowest target, cite this session's direct observations, and
-revalidate facts that can change. Invoking this skill approves lesson entries
-there, not a commit or push. Edit only lesson entries; keep durable, evidenced
-lessons, no history. If there are none, or no surface exists, skip
-this step and say so.
+Write durable lessons this session taught into the project's learning surface
+(instruction files, learning log, or native memory), using the narrowest target
+and direct observations rather than unverified history (following
+`writing-agent-instructions` evidence rules). Invoking `close-off` grants scoped
+approval for those lesson entries only (not commits, pushes, or standalone
+memory rewrites). Revalidate changeable facts. If no durable lesson or surface
+exists, skip this step and say so.
 
 ## 3. Clean up what this session created
 

@@ -1,6 +1,6 @@
 ---
 name: design-and-plan
-description: "Load for unresolved behavior or interface contracts, consequential architecture tradeoffs, or an explicit plan or spec request. Settle shared contracts before dependent work starts. Do not load merely because implementation has several steps; a small clear task, mechanical edit, routine status update, or settled plan needs no design workflow."
+description: "Settle shared contracts and architecture tradeoffs before dependent work starts. Load for unclear behavior, specs, requirements, or multi-step plans. Not for mechanical edits, status updates, or a settled plan."
 ---
 
 # Design and Plan
@@ -47,8 +47,9 @@ Use [task contracts](references/task-contracts.md) when a multi-worker handoff
 needs detailed acceptance fences; the inline fields suffice for a simple plan.
 Keep implementation choices open unless the contract fixes a
 signature. Start behavior tasks with a failing test. Slice
-tasks vertically, each verifiable alone. Stage wide interface changes as
-expand, migrate callers, then contract. Parallelize tasks only when
+tasks vertically, each verifiable alone. Stage wide interface or schema changes as expand, migrate callers, then
+contract; for zero-downtime data or schema moves, read
+[migrations](references/migrations.md). Parallelize tasks only when
 ownership is disjoint and neither result can reshape the other.
 
 When code or tests disprove an assumption, update the affected tasks and evidence

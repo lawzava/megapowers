@@ -1,6 +1,6 @@
 ---
 name: verify-and-finish
-description: "Before claiming completion, run acceptance checks on the current artifact and await required reviews; local checks do not prove external outcomes. Load before commit, push, PR, merge, publish, or deploy, for release/handoff gates, or uncertain verification boundaries. A routine local edit, isolated test run, or status-only answer needs evidence, not this full workflow."
+description: "Run fresh acceptance checks on the current artifact before claiming completion; local checks never prove external outcomes. Load before commit, PR, handoff, release, or visual QA. Not for isolated test runs or routine edits."
 ---
 
 # Verify and Finish
@@ -26,10 +26,11 @@ correlation identity, or mark it unverified. A local build cannot prove external
 or user-visible outcomes. Recurrence claims need schedule, hook, or config readback.
 
 Run affected user journeys through the user's surface; name agreed substitutes'
-limits. After driving one journey twice, offer a repeatable
+limits. For web or UI changes, follow [visual QA](references/visual-qa.md).
+After driving one journey twice, offer a repeatable
 [verification driver](references/verification-driver.md). Map each requirement
 to fresh evidence or a gap. Join every requested review before finishing;
-follow user rules for [independent review](../independent-review/SKILL.md).
+follow user rules for `independent-review`.
 
 Before handoff, commit, PR, merge, or release, run canonical checks and inspect
 the diff and workspace. Remove generated excess; report scope creep. Keep

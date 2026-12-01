@@ -1,5 +1,11 @@
 # Skill authoring
 
+Contents:
+- [Define the boundary](#define-the-boundary)
+- [Write the entrypoint](#write-the-entrypoint)
+- [Validate behavior](#validate-behavior)
+- [Sources](#sources-reviewed-2026-10-21)
+
 Use a skill when the model needs reusable task judgment, domain context, or a
 workflow that should load only for relevant requests. Keep repository-wide
 facts in repository instructions and hard enforcement in deterministic
@@ -15,19 +21,21 @@ task reliably from the repository and ordinary tools, do not add a skill.
 The frontmatter `description` carries the actual trigger for Codex and is the
 primary discovery text in the Agent Skills standard. Put what the skill does,
 when it applies, and the narrowest useful boundary there. Front-load the main
-use case because clients may shorten catalog entries. In this repository,
-use only `name` and `description` (at most 1024 characters) in frontmatter,
-as plain text. Fold trigger
-phrases into `description`. Keep implicit invocation enabled unless the
-user explicitly requests an invocation-only workflow.
+use case and primary boundary within the first 250 characters because clients
+may shorten catalog entries. Use plain-text `name` and `description` (at most
+1024 characters) for portable cross-client discovery; add client-specific
+frontmatter fields only when the target harness and distribution channel
+accept them. Fold trigger phrases into `description`. Keep implicit invocation
+enabled unless the user explicitly requests an invocation-only workflow.
 
 For an explicit-only workflow, configure each supported harness separately:
 
 - For ChatGPT and Codex, set `policy.allow_implicit_invocation: false` in
   `agents/openai.yaml`. Keep the skill available for explicit invocation.
-- For Claude Code and OpenCode, begin the description with an explicit-user-request
-  condition. This repository omits invocation-policy frontmatter for Anthropic
-  directory compatibility; the description is model guidance, not enforcement.
+- For Claude Code, use `disable-model-invocation: true` where supported, or
+  begin the description with an explicit-user-request condition when targeting
+  portable or directory-restricted distributions (description text is model
+  guidance, not enforcement).
 
 Codex's policy does not configure the other harnesses. Verify explicit invocation
 and implicit non-selection separately in each supported client.
@@ -41,9 +49,11 @@ prepare an external action; it does not grant permission for that action.
 
 Keep shared guidance in `SKILL.md`. Move substantial mode-specific procedures,
 schemas, or examples into focused references, and link each reference at the
-point where it becomes relevant. Avoid reference chains. Keep deterministic helpers in repository-only extras, not the shipped plugin.
-Use normal agent tools for the skill's manual procedures. Do not add another scripting runtime for
-instruction validation.
+point where it becomes relevant. Avoid reference chains and cross-skill
+relative paths that break standalone skill installation. Separate deterministic
+helpers from passive guidance when targeting code-free plugin distributions;
+use normal agent tools for manual procedures. Do not add another scripting
+runtime for instruction validation.
 
 Do not add a README, changelog, installation guide, sample directory, UI
 metadata, or compatibility field unless the distribution format or requested

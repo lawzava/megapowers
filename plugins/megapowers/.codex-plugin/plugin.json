@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "megapowers",
     "shortDescription": "Native-first workflow skills.",
-    "longDescription": "Task-level skills for orchestration, structured interviews, evidence research, design, test-first implementation, debugging, verification, real-world effects, autonomous work, independent model review, memory hygiene, prose, and instruction authoring. Uses native agents, goals, and permissions.",
+    "longDescription": "Task-level skills for orchestration, structured interviews, evidence research, design, test-first implementation, debugging, verification, real-world effects, autonomous work, session close-off, independent model review, work syncs and decision briefs, memory hygiene, prose, and instruction authoring. Uses native agents, goals, and permissions.",
     "developerName": "lawzava",
     "category": "Developer Tools",
     "capabilities": [

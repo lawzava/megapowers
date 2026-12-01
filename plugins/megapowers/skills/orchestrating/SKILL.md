@@ -1,6 +1,6 @@
 ---
 name: orchestrating
-description: "Use when two or more independent lanes can run in parallel, an output-only lane protects lead context from raw payload, or a handoff or durable run needs coordination. Covers fan out, spawn agents, split the work, delegate lanes, review while building, and independent files or services to inspect at once."
+description: "Coordinate 2+ independent parallel lanes, an output-only child protecting lead context, or multi-worker handoffs. Covers fan out, spawn agents, split work, and parallel review. Not for one bounded task or sequential steps."
 ---
 
 # Orchestrating
@@ -22,8 +22,8 @@ Before dispatch, read
 the harness's native subagent tool and isolation, with sequential fallback.
 One bounded output-only lane may use one
 fresh-context child returning `verdict`, `evidence`, `uncertainty`, and `next`.
-Keep bulky payloads in artifacts. For verbose checks use
-[run receipts](../verify-and-finish/references/run-receipt.md).
+Keep bulky payloads in artifacts. For verbose checks use the run-receipt
+pattern in `verify-and-finish`.
 
 Preflight tools, authentication, permissions, and write authority. Brief the
 outcome, disjoint ownership, constraints, oracle, prohibited scope, return
@@ -45,12 +45,12 @@ independent reviewer, the registry cannot authorize access, disclosure,
 permissions, writes, or effects.
 
 Choose an available reviewer under the user's independence and reviewer
-instructions; see [independent review](../independent-review/SKILL.md).
+instructions; see `independent-review`.
 Before review dispatch, set its scope and correction-round budget. A spent
 budget leaves unresolved findings open; it never converts them into approval.
 Use the [reviewer contract](references/review-contract.md). Start a fresh agent
-per correction round with the original brief and every later directive; see
-[correction-round guidance](../independent-review/references/correction-rounds.md).
+per correction round with the original brief and every later directive,
+following the correction-round guidance in `independent-review`.
 Group related failures in one lane. Join all
 identities before synthesis; a missing or silent result is a gap, never a pass.
 Treat each report as a claim and check its evidence before using it: re-run

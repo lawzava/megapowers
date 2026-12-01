@@ -17,7 +17,7 @@ func TestPipelineGuidanceContracts(t *testing.T) {
 		"orchestrating/references/review-contract.md",
 	} {
 		text := normalized(read(t, root, "plugins/megapowers/skills/"+rel))
-		for _, fact := range []string{"verdict", "scope.creep", "scope.shrink", "blocker", "major", "nit", "file", "line", "claim", "evidence", "lead computes", "regardless", "nits never fail"} {
+		for _, fact := range []string{"verdict", "scope.creep", "scope.shrink", "workaround", "blocker", "major", "nit", "file", "line", "claim", "evidence", "lead computes", "regardless", "nits never fail"} {
 			if !strings.Contains(text, fact) {
 				t.Errorf("%s missing %q", rel, fact)
 			}
@@ -101,6 +101,45 @@ func TestCopiedOpenCodeSkillsResolveResources(t *testing.T) {
 	for _, ref := range []string{"orchestrating/references/native-dispatch.md", "orchestrating/references/fences.md", "autonomous-run/references/run-state.md"} {
 		if info, err := os.Stat(filepath.Join(dest, ref)); err != nil || !info.Mode().IsRegular() {
 			t.Errorf("copied manual procedure %s unavailable: %v", ref, err)
+		}
+	}
+}
+
+// Single-skill installations (such as npx skills add --skill <name>) unpack one
+// skill directory in isolation. Shipped skills must not emit relative links
+// that escape their own skill directory; reference sibling skills by name.
+func TestShippedSkillsAvoidCrossSkillRelativeLinks(t *testing.T) {
+	root := repoRoot(t)
+	links := regexp.MustCompile(`\]\(([^)]+)\)`)
+	for _, name := range catalogNames(t, root) {
+		skillDir := filepath.Join(root, "plugins/megapowers/skills", name)
+		err := filepath.WalkDir(skillDir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() || !strings.HasSuffix(path, ".md") {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, match := range links.FindAllStringSubmatch(string(body), -1) {
+				target := strings.SplitN(match[1], "#", 2)[0]
+				if target == "" || strings.Contains(target, "://") {
+					continue
+				}
+				resolved := filepath.Clean(filepath.Join(filepath.Dir(path), filepath.FromSlash(target)))
+				rel, err := filepath.Rel(skillDir, resolved)
+				if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					fileRel, _ := filepath.Rel(root, path)
+					t.Errorf("%s has cross-skill relative link %q that breaks standalone skill installs", filepath.ToSlash(fileRel), match[1])
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 }

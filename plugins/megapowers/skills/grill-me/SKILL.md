@@ -1,6 +1,6 @@
 ---
 name: grill-me
-description: "Use only when the user explicitly asks to be grilled or interviewed, to stress-test a plan, decision, idea, or draft before action. Covers grill me, poke holes in this, challenge my idea, and ask me everything before we start."
+description: "Use only when the user explicitly asks to be grilled or interviewed to stress-test a plan, decision, idea, or draft before acting. Covers grill me, poke holes in this, challenge my idea, and ask me everything first."
 ---
 
 # Grill Me

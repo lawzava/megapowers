@@ -13,6 +13,7 @@
     { "name": "systematic-debugging", "status": "stable" },
     { "name": "test-first-implementation", "status": "stable" },
     { "name": "verify-and-finish", "status": "stable" },
+    { "name": "work-sync", "status": "experimental" },
     { "name": "writing-agent-instructions", "status": "experimental" }
   ]
 }

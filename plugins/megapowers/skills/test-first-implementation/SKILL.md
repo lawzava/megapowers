@@ -1,6 +1,6 @@
 ---
 name: test-first-implementation
-description: "For executable behavior, including a bug fix with a known cause, run a test that fails for the missing behavior before changing production code; preserve scope. Low-impact copy, styling, or config-value edits need existing checks, not new tests. Load for non-trivial implementation, test-boundary choices, or refactoring risks, not mechanical edits or settled red/green loops. Diagnose unknown causes first."
+description: "For executable behavior or known-cause fixes, run a failing test before editing production code and preserve scope. Load for non-trivial behavior, test boundaries, or refactor risk. Not for copy, config, mechanical edits, or unknown causes."
 ---
 
 # Test-First Implementation

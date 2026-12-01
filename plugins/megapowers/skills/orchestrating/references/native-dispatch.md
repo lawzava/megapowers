@@ -1,5 +1,9 @@
 # Native dispatch and lane lifecycle
 
+Contents:
+- [Harness-specific examples](#harness-specific-examples-optional-adapter)
+- [Lane lifecycle](#lane-lifecycle)
+
 ## Harness-specific examples (optional adapter)
 
 Use the active tool schema, not these examples as an API promise. Bindings,
@@ -31,6 +35,14 @@ OpenCode v2:
 a = subagent(agent="<configured-role>", description="lane A", prompt="bounded brief A", background=true)
 b = subagent(agent="<configured-role>", description="lane B", prompt="bounded brief B", background=true)
 # Continue independent lead work; collect terminal notifications for a and b.
+```
+
+Antigravity (`agy`):
+
+```text
+a = invoke_subagent(TypeName="research", Role="Lane A", Prompt="bounded brief A")
+b = invoke_subagent(TypeName="self", Role="Lane B", Prompt="bounded brief B", Workspace="share")
+# Continue independent lead work; collect terminal messages for a and b.
 ```
 
 omp (oh-my-pi, with task batching enabled):

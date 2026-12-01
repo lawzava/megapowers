@@ -47,6 +47,8 @@ What it covers:
 - Research decisions that need evidence beyond the repository.
 - Keep long unattended runs moving across context resets.
 - Interview you to stress-test a plan (grill-me, started by name only).
+- Confirm completion, record learnings, and clean up session leftovers (close-off, started by name only).
+- Synthesize live state across threads, trackers, and docs into decision briefs and ops check-ins (work-sync).
 - Draft and edit prose, write agent instructions and skills, and audit memory.
 
 Who it is for: developers who work with coding agents in a repository and want consistent practice for planning, testing, debugging, review, and release work.
@@ -64,6 +66,8 @@ var directoryCapabilities = []string{
 	"Research decisions with classified evidence",
 	"Keep long unattended runs moving across resets",
 	"Stress-test a plan through a structured interview",
+	"Confirm completion and clean up session leftovers",
+	"Synthesize live state into decision briefs and syncs",
 	"Draft and edit prose",
 	"Write and audit agent instructions and skills",
 }
