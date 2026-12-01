@@ -2054,9 +2054,6 @@ func parseOpenCodeTriggerTrace(trace []byte) (string, []actorEvent, error) {
 		if len(line) == 0 {
 			continue
 		}
-		if stopped {
-			return "", nil, errors.New("OpenCode event after stop marker")
-		}
 		var env struct {
 			Type string `json:"type"`
 			Part struct {
@@ -2074,11 +2071,15 @@ func parseOpenCodeTriggerTrace(trace []byte) (string, []actorEvent, error) {
 		if err := json.Unmarshal(line, &env); err != nil {
 			return "", nil, fmt.Errorf("OpenCode trace invalid JSON: %w", err)
 		}
+		if stopped && env.Type != "step_start" {
+			return "", nil, errors.New("OpenCode event after stop marker")
+		}
 		p := env.Part
 		switch env.Type {
 		case "error":
 			return "", nil, errors.New("OpenCode emitted an error event")
 		case "step_start":
+			stopped = false
 			response.Reset()
 			hasText = false
 		case "text":
@@ -2160,12 +2161,24 @@ func (a openCodeTriggerActor) Run(ctx context.Context, request actorRequest) (ac
 		if errors.As(runErr, &exitErr) {
 			rc = exitErr.ExitCode()
 		} else {
-			return actorResult{RC: 125, Duration: elapsed}, fmt.Errorf("opencode trigger actor: %w: %s", runErr, strings.TrimSpace(string(stderr.Bytes())))
+			return actorResult{
+				Trace:      stdout.Bytes(),
+				CLIVersion: "opencode",
+				Sandbox:    "opencode-config-isolated",
+				RC:         125,
+				Duration:   elapsed,
+			}, fmt.Errorf("opencode trigger actor: %w: %s", runErr, strings.TrimSpace(string(stderr.Bytes())))
 		}
 	}
 	resp, events, err := parseOpenCodeTriggerTrace(stdout.Bytes())
 	if err != nil {
-		return actorResult{RC: 125, Duration: elapsed}, err
+		return actorResult{
+			Trace:      stdout.Bytes(),
+			CLIVersion: "opencode",
+			Sandbox:    "opencode-config-isolated",
+			RC:         125,
+			Duration:   elapsed,
+		}, err
 	}
 	return actorResult{
 		Response:   resp,

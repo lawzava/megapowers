@@ -90,7 +90,7 @@ func TestOpenCodeTriggerSupport(t *testing.T) {
 		}
 	}
 
-	// Reject error-only, truncated, incomplete-tool, and post-stop traces.
+	// Reject error-only, truncated, incomplete-tool, and stray post-stop traces.
 	badTraces := []struct {
 		name  string
 		trace string
@@ -99,13 +99,56 @@ func TestOpenCodeTriggerSupport(t *testing.T) {
 		{"missing stop", `{"type":"text","part":{"text":"partial"}}` + "\n"},
 		{"missing text", `{"type":"step_finish","part":{"reason":"stop"}}` + "\n"},
 		{"incomplete tool", `{"type":"tool_use","part":{"id":"c1","tool":"skill","state":{"status":"running","input":{"id":"safe-effects"}}}}` + "\n" + `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n"},
-		{"post stop event", `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"text","part":{"text":"extra"}}` + "\n"},
+		{"post stop text without step_start", `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"text","part":{"text":"extra"}}` + "\n"},
+		{"post stop tool without step_start", `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"tool_use","part":{"id":"c2","tool":"skill","state":{"status":"completed","input":{"id":"safe-effects"}}}}` + "\n"},
+		{"post stop step_start without closing stop", `{"type":"text","part":{"text":"waiting"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"partial continuation"}}` + "\n"},
 		{"malformed json", "not-json\n"},
 	}
 	for _, tc := range badTraces {
 		if _, _, err := parseOpenCodeTriggerTrace([]byte(tc.trace)); err == nil {
 			t.Errorf("accepted invalid OpenCode trace %q", tc.name)
 		}
+	}
+
+	// Accept a clean step_start continuation after step_finish(stop) (for example
+	// when OpenCode resumes after a backgrounded shell command), retaining earlier
+	// skill selections while returning the final step's text.
+	contTrace := strings.Join([]string{
+		`{"type":"step_start"}`,
+		`{"type":"tool_use","part":{"id":"c1","tool":"skill","state":{"status":"completed","input":{"id":"writing-agent-instructions"}}}}`,
+		`{"type":"text","part":{"text":"waiting for background check"}}`,
+		`{"type":"step_finish","part":{"reason":"stop"}}`,
+		`{"type":"step_start"}`,
+		`{"type":"text","part":{"text":"final scoped AGENTS.md summary"}}`,
+		`{"type":"step_finish","part":{"reason":"stop"}}`,
+	}, "\n") + "\n"
+	contResp, contEvents, err := parseOpenCodeTriggerTrace([]byte(contTrace))
+	if err != nil {
+		t.Fatalf("valid continuation trace failed: %v", err)
+	}
+	if contResp != "final scoped AGENTS.md summary" || len(contEvents) != 1 || contEvents[0].Path != "writing-agent-instructions" {
+		t.Fatalf("continuation parsed resp=%q events=%+v", contResp, contEvents)
+	}
+
+	// Verify openCodeTriggerActor.Run preserves raw stdout trace bytes on parse failure.
+	fakeBin := filepath.Join(t.TempDir(), "fake-opencode")
+	fakeOut := `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"text","part":{"text":"stray"}}` + "\n"
+	script := "#!/bin/sh\nprintf '%s' '" + fakeOut + "'\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	res, runErr := (openCodeTriggerActor{Path: fakeBin, OwnerHome: owner}).Run(t.Context(), actorRequest{
+		Model:      "openai/gpt-6.2-sol-fast#high",
+		Home:       t.TempDir(),
+		Project:    t.TempDir(),
+		PluginRoot: "/repo/plugins/megapowers",
+		Case:       probeCase{ID: "diag", Prompt: "hi"},
+	})
+	if runErr == nil {
+		t.Fatal("expected parse error from stray post-stop text")
+	}
+	if string(res.Trace) != fakeOut {
+		t.Fatalf("Run dropped raw trace on parse error: got %q, want %q", string(res.Trace), fakeOut)
 	}
 
 	// Verify effort derivation and conflict rejection.
