@@ -102,6 +102,8 @@ func TestOpenCodeTriggerSupport(t *testing.T) {
 		{"post stop text without step_start", `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"text","part":{"text":"extra"}}` + "\n"},
 		{"post stop tool without step_start", `{"type":"text","part":{"text":"done"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"tool_use","part":{"id":"c2","tool":"skill","state":{"status":"completed","input":{"id":"safe-effects"}}}}` + "\n"},
 		{"post stop step_start without closing stop", `{"type":"text","part":{"text":"waiting"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"step_start"}` + "\n" + `{"type":"text","part":{"text":"partial continuation"}}` + "\n"},
+		{"background_wait without closing stop", `{"type":"text","part":{"text":"waiting"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"background_wait","jobs":[{"id":"sh_1","kind":"shell"}]}` + "\n"},
+		{"background_wait followed by stray text without step_start", `{"type":"text","part":{"text":"waiting"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n" + `{"type":"background_wait","jobs":[{"id":"sh_1","kind":"shell"}]}` + "\n" + `{"type":"text","part":{"text":"stray"}}` + "\n" + `{"type":"step_finish","part":{"reason":"stop"}}` + "\n"},
 		{"malformed json", "not-json\n"},
 	}
 	for _, tc := range badTraces {
@@ -110,14 +112,15 @@ func TestOpenCodeTriggerSupport(t *testing.T) {
 		}
 	}
 
-	// Accept a clean step_start continuation after step_finish(stop) (for example
-	// when OpenCode resumes after a backgrounded shell command), retaining earlier
-	// skill selections while returning the final step's text.
+	// Accept a clean background_wait + step_start continuation after step_finish(stop)
+	// (OpenCode v2.4.3 emits background_wait before resuming after a backgrounded shell),
+	// retaining earlier skill selections while returning the final step's text.
 	contTrace := strings.Join([]string{
 		`{"type":"step_start"}`,
 		`{"type":"tool_use","part":{"id":"c1","tool":"skill","state":{"status":"completed","input":{"id":"writing-agent-instructions"}}}}`,
 		`{"type":"text","part":{"text":"waiting for background check"}}`,
 		`{"type":"step_finish","part":{"reason":"stop"}}`,
+		`{"type":"background_wait","jobs":[{"id":"sh_1","kind":"shell"}]}`,
 		`{"type":"step_start"}`,
 		`{"type":"text","part":{"text":"final scoped AGENTS.md summary"}}`,
 		`{"type":"step_finish","part":{"reason":"stop"}}`,

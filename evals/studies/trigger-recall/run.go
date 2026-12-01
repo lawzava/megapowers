@@ -2047,7 +2047,7 @@ func parseOpenCodeTriggerTrace(trace []byte) (string, []actorEvent, error) {
 	scanner.Buffer(make([]byte, 64<<10), 4<<20)
 	var response strings.Builder
 	var events []actorEvent
-	stopped, hasText := false, false
+	stopped, hasText, waitingForStepStart := false, false, false
 	seenCalls := map[string]bool{}
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -2071,15 +2071,24 @@ func parseOpenCodeTriggerTrace(trace []byte) (string, []actorEvent, error) {
 		if err := json.Unmarshal(line, &env); err != nil {
 			return "", nil, fmt.Errorf("OpenCode trace invalid JSON: %w", err)
 		}
-		if stopped && env.Type != "step_start" {
+		if stopped && env.Type != "step_start" && env.Type != "background_wait" {
 			return "", nil, errors.New("OpenCode event after stop marker")
+		}
+		if waitingForStepStart && env.Type != "step_start" && env.Type != "background_wait" {
+			return "", nil, errors.New("OpenCode event after background_wait without step_start")
 		}
 		p := env.Part
 		switch env.Type {
 		case "error":
 			return "", nil, errors.New("OpenCode emitted an error event")
+		case "background_wait":
+			stopped = false
+			waitingForStepStart = true
+			response.Reset()
+			hasText = false
 		case "step_start":
 			stopped = false
+			waitingForStepStart = false
 			response.Reset()
 			hasText = false
 		case "text":
