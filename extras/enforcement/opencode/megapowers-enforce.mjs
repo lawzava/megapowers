@@ -1,7 +1,18 @@
 /**
- * Optional deterministic enforcement companion for OpenCode V2.
- * Lives outside plugins/megapowers/ so the shipped plugin stays passive and code-free.
+ * Optional deterministic enforcement companion for OpenCode V2 (with V1 server
+ * compatibility). Lives outside plugins/megapowers/ so the shipped plugin stays
+ * passive and code-free.
  */
+
+export const PLUGIN_ID = 'megapowers.enforce';
+const WARNING_KEY = 'megapowers-enforce';
+const MAX_CACHE_ENTRIES = 1024;
+const CACHE_TTL_MS = 5 * 60_000;
+const MAX_INSPECT_BYTES = 2 * 1024 * 1024;
+const INSTRUCTION_TIMEOUT_MS = 2000;
+const SHELL_TOOLS = new Set(['shell', 'bash', 'exec_command']);
+const EDIT_TOOLS = new Set(['edit', 'write', 'multiedit', 'patch', 'apply_patch']);
+const VALID_MODES = new Set(['ask', 'block', 'advisory']);
 
 export const MEGAPOWERS_A_ANCHOR = [
   'Megapowers session boundaries (factual anchor):',
@@ -16,6 +27,12 @@ const SUPPRESSION_PATTERN =
   /\bnolint\b|\/\/\s*lint:ignore\b|#\s*nosec\b|\bnosemgrep\b|eslint-disable|@SuppressWarnings\b|#\s*pylint:\s*disable\b|#\s*pyright:\s*ignore\b|@ts-ignore\b|@ts-expect-error\b|#\s*noqa\b|#\s*type:\s*ignore\b|gitleaks:allow|#\[\s*allow\s*\(|\/\/\s*@ts-nocheck\b|istanbul ignore|pragma:\s*no cover/;
 const EMPTY_ERROR_PATTERN =
   /\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}|\bexcept\b[^:]*:\s*pass\s*(?:#.*)?$|\bif\s+err\s*!=\s*nil\s*\{\s*\}/;
+const MULTILINE_BRACE_EMPTY_ERROR_PATTERN =
+  /\bcatch\s*(?:\([^)]*\)\s*)?\{\s*\}|\bif\s+err\s*!=\s*nil\s*\{\s*\}/;
+const PYTHON_EXCEPT_HEADER_PATTERN = /^([ \t]*)except\b[^:\n]*:\s*(?:#.*)?$/;
+const PYTHON_PASS_LINE_PATTERN = /^([ \t]+)pass\s*(?:#.*)?$/;
+const UNIFIED_HUNK_HEADER_PATTERN = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const PUBLIC_OPTION_KEYS = new Set(['enabled', 'mode', 'shell', 'barGuard', 'compaction', 'allowExternal']);
 const WAIVER_PATTERN = /\bbar-guard:allow[ \t]+\S/;
 
 const COMPLETION_CLAIM_PATTERN =
@@ -29,7 +46,91 @@ const DIRECT_RECEIPT_PATTERN =
   /^`?(?:go test|npm test|vitest|pytest|cargo test|validate\.sh|make test|node --test)(?:\s+(?:-[A-Za-z0-9._=/-]+|\.?\/[A-Za-z0-9._/@:-]+|[A-Za-z0-9_.-]+\/[A-Za-z0-9._/@:-]+)){0,6}`?\s*(?:[:(\-,]\s*|\s+)(?:passed|passing|exit 0|0 failed|succeeded|ok)\b/i;
 const CLAUSE_BREAK_PATTERN = /[\n;]+|\.(?:\s+|$)/;
 
+function stripHeredocBodies(command) {
+  if (!command.includes('<<')) return command;
+  const lines = command.split('\n');
+  const out = [];
+  const pending = [];
+  for (const line of lines) {
+    if (pending.length > 0) {
+      const top = pending[0];
+      const candidate = top.stripTabs ? line.replace(/^\t+/, '') : line;
+      if (candidate === top.delimiter) {
+        pending.shift();
+      }
+      continue;
+    }
+    out.push(line);
+    let quote = '';
+    let escaped = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const c = line[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (!quote && c === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (quote) {
+        if (c === quote) quote = '';
+        continue;
+      }
+      if (c === "'" || c === '"') {
+        quote = c;
+        continue;
+      }
+      if (c === '<' && line[i + 1] === '<') {
+        if (line[i + 2] === '<') {
+          i += 2;
+          continue;
+        }
+        let j = i + 2;
+        let stripTabs = false;
+        if (line[j] === '-') {
+          stripTabs = true;
+          j += 1;
+        }
+        while (j < line.length && (line[j] === ' ' || line[j] === '\t')) j += 1;
+        let delim = '';
+        let dq = '';
+        while (j < line.length) {
+          const ch = line[j];
+          if (dq) {
+            if (ch === dq) {
+              dq = '';
+              j += 1;
+              continue;
+            }
+            delim += ch;
+            j += 1;
+            continue;
+          }
+          if (ch === "'" || ch === '"') {
+            dq = ch;
+            j += 1;
+            continue;
+          }
+          if (ch === '\\' && j + 1 < line.length) {
+            delim += line[j + 1];
+            j += 2;
+            continue;
+          }
+          if (/[\s;&|<>()]/.test(ch)) break;
+          delim += ch;
+          j += 1;
+        }
+        if (delim) pending.push({ delimiter: delim, stripTabs });
+        i = j - 1;
+      }
+    }
+  }
+  return out.join('\n');
+}
+
 function splitShellSegments(command) {
+  command = stripHeredocBodies(command);
   const segments = [];
   let cur = '';
   let quote = '';
@@ -391,12 +492,72 @@ export function inspectShellCommand(command, options = {}) {
   return { blocked: false, reason: '' };
 }
 
-export function inspectEditContent(filePath, content) {
+function hasEmptyPythonExceptSuite(lines, changedMask) {
+  for (let i = 0; i < lines.length; i += 1) {
+    if (WAIVER_PATTERN.test(lines[i])) continue;
+    const hdr = PYTHON_EXCEPT_HEADER_PATTERN.exec(lines[i]);
+    if (!hdr) continue;
+    const baseIndent = hdr[1].length;
+    const suiteIndices = [];
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const trimmed = lines[j].trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const indent = lines[j].length - lines[j].trimStart().length;
+      if (indent <= baseIndent) break;
+      suiteIndices.push(j);
+    }
+    if (suiteIndices.length === 1 && PYTHON_PASS_LINE_PATTERN.test(lines[suiteIndices[0]])) {
+      const passIdx = suiteIndices[0];
+      if (WAIVER_PATTERN.test(lines[passIdx])) continue;
+      if (!changedMask || changedMask[i] || changedMask[passIdx]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasMultilineBraceEmptyError(filteredLines, changedMask) {
+  const joined = filteredLines.join('\n');
+  if (!changedMask) {
+    return MULTILINE_BRACE_EMPTY_ERROR_PATTERN.test(joined);
+  }
+  const re = new RegExp(MULTILINE_BRACE_EMPTY_ERROR_PATTERN.source, 'g');
+  const lineStarts = [];
+  let offset = 0;
+  for (const line of filteredLines) {
+    lineStarts.push(offset);
+    offset += line.length + 1;
+  }
+  let match;
+  while ((match = re.exec(joined)) !== null) {
+    const start = match.index;
+    const end = match.index + match[0].length - 1;
+    for (let idx = 0; idx < filteredLines.length; idx += 1) {
+      const ls = lineStarts[idx];
+      const le = ls + filteredLines[idx].length;
+      if (le >= start && ls <= end && changedMask[idx]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function inspectEditContent(filePath, content, changedMask = null) {
   if (!content || typeof content !== 'string') {
     return { blocked: false, reason: '' };
   }
-  for (const line of content.split('\n')) {
-    if (WAIVER_PATTERN.test(line)) continue;
+  const rawLines = content.split('\n');
+  const filteredLines = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    const line = rawLines[i];
+    if (WAIVER_PATTERN.test(line)) {
+      filteredLines.push('/* bar-guard-waived */');
+      continue;
+    }
+    filteredLines.push(line);
+    if (changedMask && !changedMask[i]) continue;
     if (SKIP_PATTERN.test(line)) {
       return {
         blocked: true,
@@ -416,23 +577,159 @@ export function inspectEditContent(filePath, content) {
       };
     }
   }
+  if (
+    hasMultilineBraceEmptyError(filteredLines, changedMask) ||
+    hasEmptyPythonExceptSuite(rawLines, changedMask)
+  ) {
+    return {
+      blocked: true,
+      reason: `bar-guard detected empty error handler in ${filePath || 'edit'}. Handle or propagate the error, or waive explicitly with bar-guard:allow <reason>.`,
+    };
+  }
   return { blocked: false, reason: '' };
 }
 
-function extractEditPayloads(args) {
-  const payloads = [];
+function extractPatchEditUnits(patchText) {
+  const lines = patchText.split('\n');
+  const isApplyPatch = lines.some(
+    (l) => l === '*** Begin Patch' || l.startsWith('*** Update File:') || l.startsWith('*** Add File:'),
+  );
+  const isUnifiedDiff =
+    !isApplyPatch &&
+    (lines.some((l) => l.startsWith('diff --git ')) ||
+      lines.some((l) => UNIFIED_HUNK_HEADER_PATTERN.test(l)) ||
+      (lines.some((l) => l.startsWith('--- ')) && lines.some((l) => l.startsWith('+++ '))));
+  if (!isApplyPatch && !isUnifiedDiff) {
+    return [{ content: patchText, changedMask: null }];
+  }
+  const units = [];
+  let curLines = [];
+  let curMask = [];
+  const flush = () => {
+    if (curLines.length > 0) {
+      units.push({ content: curLines.join('\n'), changedMask: curMask });
+      curLines = [];
+      curMask = [];
+    }
+  };
+  let inHunk = false;
+  let oldRem = 0;
+  let newRem = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (isApplyPatch) {
+      if (
+        line === '*** Begin Patch' ||
+        line === '*** End Patch' ||
+        line.startsWith('*** Update File:') ||
+        line.startsWith('*** Delete File:') ||
+        line.startsWith('*** Move to:')
+      ) {
+        flush();
+        inHunk = false;
+        continue;
+      }
+      if (line.startsWith('*** Add File:')) {
+        flush();
+        inHunk = true;
+        continue;
+      }
+      if (line === '@@' || line.startsWith('@@ ')) {
+        flush();
+        inHunk = true;
+        continue;
+      }
+      if (!inHunk) continue;
+      if (line.startsWith('+')) {
+        curLines.push(line.slice(1));
+        curMask.push(true);
+      } else if (line.startsWith(' ')) {
+        curLines.push(line.slice(1));
+        curMask.push(false);
+      }
+      continue;
+    }
+    if (oldRem > 0 || newRem > 0) {
+      if (line.startsWith('+')) {
+        curLines.push(line.slice(1));
+        curMask.push(true);
+        if (newRem > 0) newRem -= 1;
+      } else if (line.startsWith('-')) {
+        if (oldRem > 0) oldRem -= 1;
+      } else if (line.startsWith('\\')) {
+        // "\ No newline at end of file" does not affect counts.
+      } else {
+        curLines.push(line.startsWith(' ') ? line.slice(1) : line);
+        curMask.push(false);
+        if (oldRem > 0) oldRem -= 1;
+        if (newRem > 0) newRem -= 1;
+      }
+      if (oldRem === 0 && newRem === 0) {
+        flush();
+      }
+      continue;
+    }
+    if (line.startsWith('diff --git ')) {
+      flush();
+      oldRem = 0;
+      newRem = 0;
+      continue;
+    }
+    if (line.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ')) {
+      flush();
+      i += 1;
+      continue;
+    }
+    const hunk = UNIFIED_HUNK_HEADER_PATTERN.exec(line);
+    if (hunk) {
+      flush();
+      oldRem = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      newRem = hunk[4] === undefined ? 1 : Number(hunk[4]);
+    }
+  }
+  flush();
+  return units;
+}
+
+function rawEditInputBytes(args) {
+  if (!args || typeof args !== 'object') return 0;
+  let total = 0;
   for (const key of ['newString', 'new_string', 'content', 'patchText', 'Replacement']) {
-    if (typeof args[key] === 'string' && args[key]) payloads.push(args[key]);
+    if (typeof args[key] === 'string') total += Buffer.byteLength(args[key]);
   }
   if (Array.isArray(args.edits)) {
     for (const item of args.edits) {
       if (!item || typeof item !== 'object') continue;
       for (const key of ['newString', 'new_string', 'content', 'Replacement']) {
-        if (typeof item[key] === 'string' && item[key]) payloads.push(item[key]);
+        if (typeof item[key] === 'string') total += Buffer.byteLength(item[key]);
       }
     }
   }
-  return payloads;
+  return total;
+}
+
+function extractEditUnits(args) {
+  if (!args || typeof args !== 'object') return [];
+  const units = [];
+  for (const key of ['newString', 'new_string', 'content', 'Replacement']) {
+    if (typeof args[key] === 'string' && args[key]) {
+      units.push({ content: args[key], changedMask: null });
+    }
+  }
+  if (typeof args.patchText === 'string' && args.patchText) {
+    units.push(...extractPatchEditUnits(args.patchText));
+  }
+  if (Array.isArray(args.edits)) {
+    for (const item of args.edits) {
+      if (!item || typeof item !== 'object') continue;
+      for (const key of ['newString', 'new_string', 'content', 'Replacement']) {
+        if (typeof item[key] === 'string' && item[key]) {
+          units.push({ content: item[key], changedMask: null });
+        }
+      }
+    }
+  }
+  return units;
 }
 
 function hasVerificationResultOrGap(text) {
@@ -464,16 +761,16 @@ export function createMegapowersEnforcePlugin(options = {}) {
     'tool.execute.before': async (input, output) => {
       const tool = String(input?.tool || '').toLowerCase();
       const args = output?.args || {};
-      if (tool === 'shell' || tool === 'bash' || tool === 'exec_command') {
+      if (SHELL_TOOLS.has(tool)) {
         const cmd = args.command || args.cmd || '';
         const res = inspectShellCommand(cmd, options);
         if (res.blocked) {
           throw new Error(res.reason);
         }
-      } else if (['edit', 'write', 'multiedit', 'patch', 'apply_patch'].includes(tool)) {
+      } else if (EDIT_TOOLS.has(tool)) {
         const filePath = args.filePath || args.file_path || args.path || '';
-        for (const content of extractEditPayloads(args)) {
-          const res = inspectEditContent(filePath, content);
+        for (const unit of extractEditUnits(args)) {
+          const res = inspectEditContent(filePath, unit.content, unit.changedMask);
           if (res.blocked) {
             throw new Error(res.reason);
           }
@@ -488,6 +785,336 @@ export function createMegapowersEnforcePlugin(options = {}) {
   };
 }
 
-export default async function megapowersEnforcePlugin() {
-  return createMegapowersEnforcePlugin();
+function readBooleanOption(merged, key, defaultValue) {
+  if (merged[key] === undefined) return defaultValue;
+  if (typeof merged[key] !== 'boolean') {
+    throw new TypeError(`${PLUGIN_ID}: option "${key}" must be a boolean`);
+  }
+  return merged[key];
 }
+
+function normalizeV2Options(ctxOptions, defaultOptions) {
+  if (defaultOptions !== undefined && (typeof defaultOptions !== 'object' || defaultOptions === null || Array.isArray(defaultOptions))) {
+    throw new TypeError(`${PLUGIN_ID}: default options must be an object`);
+  }
+  if (ctxOptions !== undefined && (typeof ctxOptions !== 'object' || ctxOptions === null || Array.isArray(ctxOptions))) {
+    throw new TypeError(`${PLUGIN_ID}: plugin options must be an object`);
+  }
+  const rawEnvMode = typeof process !== 'undefined' ? process.env?.MEGAPOWERS_ENFORCE_MODE : undefined;
+  let envMode = 'ask';
+  if (rawEnvMode !== undefined && rawEnvMode !== '') {
+    if (!VALID_MODES.has(rawEnvMode)) {
+      throw new TypeError(`${PLUGIN_ID}: invalid MEGAPOWERS_ENFORCE_MODE "${rawEnvMode}" (expected ask, block, or advisory)`);
+    }
+    envMode = rawEnvMode;
+  }
+  const merged = {
+    ...(defaultOptions || {}),
+    ...(ctxOptions || {}),
+  };
+  for (const key of Object.keys(merged)) {
+    if (!PUBLIC_OPTION_KEYS.has(key)) {
+      throw new TypeError(`${PLUGIN_ID}: unknown option "${key}"`);
+    }
+  }
+  const mode = merged.mode === undefined ? envMode : merged.mode;
+  if (typeof mode !== 'string' || !VALID_MODES.has(mode)) {
+    throw new TypeError(`${PLUGIN_ID}: invalid mode "${String(mode)}" (expected ask, block, or advisory)`);
+  }
+  const opts = {
+    enabled: readBooleanOption(merged, 'enabled', true),
+    mode,
+    shell: readBooleanOption(merged, 'shell', true),
+    barGuard: readBooleanOption(merged, 'barGuard', true),
+    compaction: readBooleanOption(merged, 'compaction', true),
+  };
+  if (merged.allowExternal !== undefined) {
+    opts.allowExternal = readBooleanOption(merged, 'allowExternal', false);
+  }
+  return opts;
+}
+
+function createClassificationCache(opts, { capacity = MAX_CACHE_ENTRIES, ttlMs = CACHE_TTL_MS, maxBytes = MAX_INSPECT_BYTES, clock = Date.now } = {}) {
+  const entries = new Map();
+  const prune = () => {
+    const now = clock();
+    for (const [id, entry] of entries) {
+      if (entry.expires <= now) entries.delete(id);
+    }
+  };
+  return {
+    classifyAndRemember(event) {
+      if (!event || typeof event.id !== 'string' || !event.id) return;
+      const tool = String(event.tool || '').toLowerCase();
+      const input = event.input;
+      if (!input || typeof input !== 'object') return;
+      prune();
+      let verdict;
+      if (opts.shell && SHELL_TOOLS.has(tool)) {
+        const cmd = input.command ?? input.cmd ?? '';
+        if (typeof cmd !== 'string' || !cmd.trim()) {
+          verdict = { kind: 'shell', blocked: false, oversized: false, reason: '' };
+        } else if (Buffer.byteLength(cmd) > maxBytes) {
+          verdict = {
+            kind: 'shell',
+            blocked: false,
+            oversized: true,
+            reason: `${PLUGIN_ID}: shell command exceeded inspection size limit; manual confirmation required.`,
+          };
+        } else {
+          const res = inspectShellCommand(cmd, opts);
+          verdict = { kind: 'shell', blocked: res.blocked, oversized: false, reason: res.reason };
+        }
+      } else if (opts.barGuard && EDIT_TOOLS.has(tool)) {
+        const filePath = input.filePath || input.file_path || input.path || '';
+        const safePath = typeof filePath === 'string' ? filePath : '';
+        if (rawEditInputBytes(input) > maxBytes) {
+          verdict = {
+            kind: 'edit',
+            blocked: false,
+            oversized: true,
+            reason: `${PLUGIN_ID}: edit payload for ${safePath || 'edit'} exceeded inspection size limit; manual confirmation required.`,
+          };
+        } else {
+          const units = extractEditUnits(input);
+          let blocked = false;
+          let reason = '';
+          for (const unit of units) {
+            const res = inspectEditContent(safePath, unit.content, unit.changedMask);
+            if (res.blocked) {
+              blocked = true;
+              reason = res.reason;
+              break;
+            }
+          }
+          verdict = { kind: 'edit', blocked, oversized: false, reason };
+        }
+      } else {
+        return;
+      }
+      entries.delete(event.id);
+      entries.set(event.id, {
+        verdict,
+        sessionID: event.sessionID,
+        messageID: event.messageID,
+        expires: clock() + ttlMs,
+      });
+      while (entries.size > capacity) {
+        entries.delete(entries.keys().next().value);
+      }
+    },
+    lookup(event) {
+      prune();
+      if (event?.source?.type !== 'tool' || typeof event.source.id !== 'string') return undefined;
+      const entry = entries.get(event.source.id);
+      if (entry && entry.sessionID === event.sessionID && entry.messageID === event.source.messageID) {
+        return entry.verdict;
+      }
+      return undefined;
+    },
+    forget(event) {
+      if (!event || typeof event.id !== 'string') return;
+      const entry = entries.get(event.id);
+      if (entry && entry.sessionID === event.sessionID && entry.messageID === event.messageID) {
+        entries.delete(event.id);
+      }
+    },
+    clear() {
+      entries.clear();
+    },
+  };
+}
+
+async function publishAdvisory(ctx, sessionID, reason) {
+  const put = ctx?.session?.instructions?.entry?.put;
+  if (typeof put !== 'function' || typeof sessionID !== 'string' || !sessionID) {
+    console.error(`${PLUGIN_ID}: advisory: ${reason}`);
+    return;
+  }
+  let timer;
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => put({ sessionID, key: WARNING_KEY, value: reason })),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('advisory instruction timeout')), INSTRUCTION_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+  } catch {
+    console.error(`${PLUGIN_ID}: advisory: ${reason}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function applyPermissionDecision(event, mode, reason) {
+  if (event.effect === 'deny') return;
+  if (mode === 'block') {
+    event.effect = 'deny';
+    event.message = reason;
+    return;
+  }
+  if (mode === 'ask') {
+    event.effect = 'ask';
+    event.message = event.message ? `${event.message}; ${reason}` : reason;
+  }
+}
+
+export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOptions = {}) {
+  return {
+    id: PLUGIN_ID,
+    server: createMegapowersEnforcePlugin,
+    async setup(ctx) {
+      const opts = normalizeV2Options(ctx?.options, defaultOptions);
+      if (!opts.enabled) return async () => {};
+
+      const cache = createClassificationCache(opts, {
+        ...(typeof internalOptions?.cacheTtlMs === 'number' ? { ttlMs: internalOptions.cacheTtlMs } : {}),
+        ...(typeof internalOptions?.maxInspectBytes === 'number' ? { maxBytes: internalOptions.maxInspectBytes } : {}),
+        ...(typeof internalOptions?.clock === 'function' ? { clock: internalOptions.clock } : {}),
+      });
+      const registrations = [];
+      const disposeAll = async () => {
+        cache.clear();
+        const active = registrations.splice(0, registrations.length);
+        await Promise.allSettled(active.map(async (reg) => reg.dispose()));
+      };
+      const registerRequired = async (domain, domainName, name, callback) => {
+        if (typeof domain?.hook !== 'function') {
+          throw new Error(`${PLUGIN_ID}: required hook host ${domainName}.hook unavailable for ${name}`);
+        }
+        const reg = await domain.hook(name, callback);
+        if (!reg || typeof reg.dispose !== 'function') {
+          throw new Error(`${PLUGIN_ID}: hook registration ${domainName}.${name} did not return a disposer`);
+        }
+        registrations.push(reg);
+      };
+
+      const onPermissionEvaluate = async (event) => {
+        if (!event || event.effect === 'deny') return;
+        const action = String(event.action || '').toLowerCase();
+        const verdict = cache.lookup(event);
+
+        if (opts.shell && SHELL_TOOLS.has(action)) {
+          if (verdict?.kind === 'shell') {
+            if (verdict.oversized) {
+              if (opts.mode === 'advisory') {
+                await publishAdvisory(ctx, event.sessionID, verdict.reason);
+              } else {
+                applyPermissionDecision(event, 'ask', verdict.reason);
+              }
+            } else if (verdict.blocked) {
+              if (opts.mode === 'advisory') {
+                await publishAdvisory(ctx, event.sessionID, verdict.reason);
+              } else {
+                applyPermissionDecision(event, opts.mode, verdict.reason);
+              }
+            }
+            return;
+          }
+          // Cache miss fallback: inspect scanner resources.
+          const resources =
+            typeof event.resources === 'string'
+              ? [event.resources]
+              : Array.isArray(event.resources)
+                ? event.resources.filter((r) => typeof r === 'string' && r.trim())
+                : [];
+          const candidates = new Set();
+          if (resources.length > 1) candidates.add(resources.join('\n'));
+          for (const r of resources) candidates.add(r);
+          for (const cmd of candidates) {
+            const res = inspectShellCommand(cmd, opts);
+            if (res.blocked) {
+              if (opts.mode === 'advisory') {
+                await publishAdvisory(ctx, event.sessionID, res.reason);
+              } else {
+                applyPermissionDecision(event, opts.mode, res.reason);
+              }
+              return;
+            }
+          }
+          return;
+        }
+
+        if (opts.barGuard && EDIT_TOOLS.has(action)) {
+          if (verdict?.kind === 'edit') {
+            if (verdict.oversized) {
+              if (opts.mode === 'advisory') {
+                await publishAdvisory(ctx, event.sessionID, verdict.reason);
+              } else {
+                applyPermissionDecision(event, 'ask', verdict.reason);
+              }
+            } else if (verdict.blocked) {
+              if (opts.mode === 'advisory') {
+                await publishAdvisory(ctx, event.sessionID, verdict.reason);
+              } else {
+                applyPermissionDecision(event, opts.mode, verdict.reason);
+              }
+            }
+            return;
+          }
+          if (event.source?.type === 'tool') {
+            const reason = `${PLUGIN_ID}: edit classification unavailable for bar-guard (cache miss or expired); manual confirmation required.`;
+            if (opts.mode === 'advisory') {
+              await publishAdvisory(ctx, event.sessionID, reason);
+            } else {
+              applyPermissionDecision(event, 'ask', reason);
+            }
+          }
+        }
+      };
+
+      const onCompaction = async (event) => {
+        if (!opts.compaction || !event || !Array.isArray(event.system)) return;
+        const already = event.system.some(
+          (item) => item && typeof item === 'object' && item.text === MEGAPOWERS_A_ANCHOR,
+        );
+        if (!already) {
+          event.system.push({ type: 'text', text: MEGAPOWERS_A_ANCHOR });
+        }
+      };
+
+      try {
+        if (opts.shell || opts.barGuard) {
+          await registerRequired(ctx?.permission, 'permission', 'evaluate', async (event) => {
+            try {
+              await onPermissionEvaluate(event);
+            } catch (err) {
+              console.error(`${PLUGIN_ID}: permission.evaluate error ignored: ${err?.message || err}`);
+            }
+          });
+          await registerRequired(ctx?.tool, 'tool', 'execute.before', (event) => {
+            try {
+              cache.classifyAndRemember(event);
+            } catch (err) {
+              console.error(`${PLUGIN_ID}: execute.before error ignored: ${err?.message || err}`);
+            }
+          });
+          await registerRequired(ctx?.tool, 'tool', 'execute.after', (event) => {
+            try {
+              cache.forget(event);
+            } catch (err) {
+              console.error(`${PLUGIN_ID}: execute.after error ignored: ${err?.message || err}`);
+            }
+          });
+        }
+        if (opts.compaction) {
+          await registerRequired(ctx?.session, 'session', 'compaction', async (event) => {
+            try {
+              await onCompaction(event);
+            } catch (err) {
+              console.error(`${PLUGIN_ID}: session.compaction error ignored: ${err?.message || err}`);
+            }
+          });
+        }
+      } catch (err) {
+        await disposeAll();
+        throw err;
+      }
+
+      return disposeAll;
+    },
+  };
+}
+
+export default createMegapowersEnforceV2Plugin();

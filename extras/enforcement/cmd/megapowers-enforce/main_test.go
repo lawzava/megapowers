@@ -42,6 +42,9 @@ func TestPreToolUseBlocksExternalAndDestructiveCommands(t *testing.T) {
 		{"localhost curl POST", "curl -X POST http://127.0.0.1:8080/test -d '{}'", false},
 		{"quoted echo string", `echo "git push --force"`, false},
 		{"grep pattern", `grep -n "npm publish" README.md`, false},
+		{"heredoc body containing push", "cat <<'EOF'\ngit push --force origin main\nEOF\n", false},
+		{"push after heredoc", "cat <<'EOF'\nhello\nEOF\ngit push origin main\n", true},
+		{"push after bash here-string", "read -r value <<< \"hello\"\ngit push origin main\n", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,6 +136,86 @@ func TestEditBarGuardCatchesSingleAndMultiEditPreWriteAndHonorsWaiver(t *testing
 	}
 	if strings.Contains(stdout.String(), `"block"`) || strings.Contains(stdout.String(), `"deny"`) {
 		t.Fatalf("expected waiver to allow edit, got %s", stdout.String())
+	}
+
+	removeSkipPatch, _ := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"tool_input": map[string]any{
+			"file_path": "pkg/auth/auth_test.go",
+			"patchText": "*** Begin Patch\n*** Update File: pkg/auth/auth_test.go\n@@ -1,2 +1,2 @@\n-\tt.Skip(\"old\")\n+\tcheck(t)\n*** End Patch",
+		},
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard"}, bytes.NewReader(removeSkipPatch), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), `"block"`) || strings.Contains(stdout.String(), `"deny"`) {
+		t.Fatalf("expected removing t.Skip in patchText to pass, got %s", stdout.String())
+	}
+
+	plusThreePatch, _ := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"tool_input": map[string]any{
+			"file_path": "pkg/a.js",
+			"patchText": "--- a/pkg/a.js\n+++ b/pkg/a.js\n@@ -1,1 +1,1 @@\n--- count;\n+++ count; // eslint-disable-next-line\n",
+		},
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard"}, bytes.NewReader(plusThreePatch), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"deny"`) {
+		t.Fatalf("expected added +++ line inside hunk to be inspected and denied, got %s", stdout.String())
+	}
+
+	pyContextPatch, _ := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"tool_input": map[string]any{
+			"file_path": "pkg/a.py",
+			"patchText": "--- a/pkg/a.py\n+++ b/pkg/a.py\n@@ -1,2 +1,4 @@\n+except ValueError:\n+    pass\n     # bar-guard:allow context note\n     recover()\n",
+		},
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard"}, bytes.NewReader(pyContextPatch), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), `"deny"`) || strings.Contains(stdout.String(), `"block"`) {
+		t.Fatalf("expected patch adding pass above unchanged indented recover() to pass, got %s", stdout.String())
+	}
+
+	multilineEmptyErr, _ := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"tool_input": map[string]any{
+			"file_path":  "pkg/a.go",
+			"new_string": "if err != nil {\n}\n",
+		},
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard"}, bytes.NewReader(multilineEmptyErr), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"deny"`) {
+		t.Fatalf("expected multiline empty error handler to be denied, got %s", stdout.String())
+	}
+
+	nonEmptyPyExcept, _ := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"tool_input": map[string]any{
+			"file_path":  "pkg/a.py",
+			"new_string": "except ValueError:\n    pass\n    recover()\n",
+		},
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard"}, bytes.NewReader(nonEmptyPyExcept), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), `"deny"`) || strings.Contains(stdout.String(), `"block"`) {
+		t.Fatalf("expected non-empty Python except suite to pass, got %s", stdout.String())
 	}
 }
 
@@ -263,5 +346,95 @@ func TestPostCompactEmitsFactualThreeLineAnchor(t *testing.T) {
 	}
 	if resp.HookSpecificOutput == nil || !strings.Contains(resp.HookSpecificOutput.AdditionalContext, "Megapowers session boundaries") {
 		t.Fatalf("missing factual A-anchor in response: %s", stdout.String())
+	}
+}
+
+func TestAskModeEscalatesPreToolUseAndWarnsOnStopWithoutBlocking(t *testing.T) {
+	shellPayload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}`)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--mode", "pre-tool-use", "--ask"}, bytes.NewReader(shellPayload), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	var shellResp hookResponse
+	if err := json.Unmarshal(stdout.Bytes(), &shellResp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if shellResp.Decision != "" || shellResp.HookSpecificOutput == nil || shellResp.HookSpecificOutput.PermissionDecision != "ask" {
+		t.Fatalf("expected PreToolUse permissionDecision=ask without block, got %s", stdout.String())
+	}
+
+	editPayload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"a_test.go","new_string":"t.Skip(\"x\")"}}`)
+	stdout.Reset()
+	if code := run([]string{"--mode", "bar-guard", "--ask"}, bytes.NewReader(editPayload), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	var editResp hookResponse
+	if err := json.Unmarshal(stdout.Bytes(), &editResp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if editResp.Decision != "" || editResp.HookSpecificOutput == nil || editResp.HookSpecificOutput.PermissionDecision != "ask" {
+		t.Fatalf("expected bar-guard permissionDecision=ask without block, got %s", stdout.String())
+	}
+
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("config", "user.name", "tester")
+	git("config", "user.email", "tester@example.com")
+	if err := os.WriteFile(filepath.Join(repo, "app.go"), []byte("package app\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stopPayload, _ := json.Marshal(map[string]any{
+		"hook_event_name":        "Stop",
+		"cwd":                    repo,
+		"last_assistant_message": "All done!",
+		"stop_hook_active":       false,
+	})
+	stdout.Reset()
+	if code := run([]string{"--mode", "stop", "--ask"}, bytes.NewReader(stopPayload), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	var stopResp hookResponse
+	if err := json.Unmarshal(stdout.Bytes(), &stopResp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if stopResp.Decision != "" || stopResp.HookSpecificOutput == nil || !strings.Contains(stopResp.HookSpecificOutput.AdditionalContext, "app.go") {
+		t.Fatalf("expected stop --ask to emit advisory context without blocking, got %s", stdout.String())
+	}
+
+	// --advisory takes precedence over --ask.
+	stdout.Reset()
+	if code := run([]string{"--mode", "pre-tool-use", "--advisory", "--ask"}, bytes.NewReader(shellPayload), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	var precResp hookResponse
+	if err := json.Unmarshal(stdout.Bytes(), &precResp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if precResp.Decision != "" || precResp.HookSpecificOutput == nil || precResp.HookSpecificOutput.PermissionDecision != "" || precResp.HookSpecificOutput.AdditionalContext == "" {
+		t.Fatalf("expected --advisory to override --ask with advisory context only, got %s", stdout.String())
+	}
+
+	// post-edit-bar-guard is always PostToolUse diagnostic-only even with --ask and a PreToolUse event name.
+	postEditPayload := []byte(`{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"a_test.go","new_string":"t.Skip(\"x\")"}}`)
+	stdout.Reset()
+	if code := run([]string{"--mode", "post-edit-bar-guard", "--ask"}, bytes.NewReader(postEditPayload), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	var postResp hookResponse
+	if err := json.Unmarshal(stdout.Bytes(), &postResp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if postResp.Decision != "" || postResp.HookSpecificOutput == nil || postResp.HookSpecificOutput.HookEventName != "PostToolUse" || postResp.HookSpecificOutput.PermissionDecision != "" || postResp.HookSpecificOutput.AdditionalContext == "" {
+		t.Fatalf("expected post-edit-bar-guard to stay PostToolUse diagnostic-only, got %s", stdout.String())
+	}
+	if strings.Contains(stdout.String(), `\u003c`) {
+		t.Fatalf("expected unescaped <reason> in JSON output, got %s", stdout.String())
 	}
 }

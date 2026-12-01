@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -46,10 +47,14 @@ type hookResponse struct {
 }
 
 var (
-	skipPattern        = regexp.MustCompile(`\bt\.Skip(f|Now)?\s*\(|\.(skip|only)\s*\(|\bit\.todo\s*\(|\b(xit|xdescribe)\s*\(|\bpytest\.mark\.(skip|skipif|xfail)\b|@unittest\.skip\b|\bpytest\.skip\s*\(|#\[\s*ignore\s*\]`)
-	suppressionPattern = regexp.MustCompile(`\bnolint\b|//\s*lint:ignore\b|#\s*nosec\b|\bnosemgrep\b|eslint-disable|@SuppressWarnings\b|#\s*pylint:\s*disable\b|#\s*pyright:\s*ignore\b|@ts-ignore\b|@ts-expect-error\b|#\s*noqa\b|#\s*type:\s*ignore\b|gitleaks:allow|#\[\s*allow\s*\(|//\s*@ts-nocheck\b|istanbul ignore|pragma:\s*no cover`)
-	emptyErrorPattern  = regexp.MustCompile(`\bcatch\s*(\([^)]*\)\s*)?\{\s*\}|\bexcept\b[^:]*:\s*pass\s*(#.*)?$|\bif\s+err\s*!=\s*nil\s*\{\s*\}`)
-	waiverPattern      = regexp.MustCompile(`\bbar-guard:allow[ \t]+\S`)
+	skipPattern                     = regexp.MustCompile(`\bt\.Skip(f|Now)?\s*\(|\.(skip|only)\s*\(|\bit\.todo\s*\(|\b(xit|xdescribe)\s*\(|\bpytest\.mark\.(skip|skipif|xfail)\b|@unittest\.skip\b|\bpytest\.skip\s*\(|#\[\s*ignore\s*\]`)
+	suppressionPattern              = regexp.MustCompile(`\bnolint\b|//\s*lint:ignore\b|#\s*nosec\b|\bnosemgrep\b|eslint-disable|@SuppressWarnings\b|#\s*pylint:\s*disable\b|#\s*pyright:\s*ignore\b|@ts-ignore\b|@ts-expect-error\b|#\s*noqa\b|#\s*type:\s*ignore\b|gitleaks:allow|#\[\s*allow\s*\(|//\s*@ts-nocheck\b|istanbul ignore|pragma:\s*no cover`)
+	emptyErrorPattern               = regexp.MustCompile(`\bcatch\s*(\([^)]*\)\s*)?\{\s*\}|\bexcept\b[^:]*:\s*pass\s*(#.*)?$|\bif\s+err\s*!=\s*nil\s*\{\s*\}`)
+	multilineBraceEmptyErrorPattern = regexp.MustCompile(`\bcatch\s*(\([^)]*\)\s*)?\{\s*\}|\bif\s+err\s*!=\s*nil\s*\{\s*\}`)
+	pythonExceptHeaderPattern       = regexp.MustCompile(`^([ \t]*)except\b[^:\n]*:\s*(?:#.*)?$`)
+	pythonPassLinePattern           = regexp.MustCompile(`^([ \t]+)pass\s*(?:#.*)?$`)
+	unifiedHunkHeaderPattern        = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+	waiverPattern                   = regexp.MustCompile(`\bbar-guard:allow[ \t]+\S`)
 
 	completionClaimPattern = regexp.MustCompile(`(?i)\b(done|complete|completed|ready to merge|ready for review|all set|fixed|resolved|finished)\b`)
 	explicitGapPattern     = regexp.MustCompile(`(?i)(not verified|\bunverified\b|\bnot run\b|\bskipped\b|\bblocked\b)`)
@@ -68,6 +73,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	mode := fs.String("mode", "", "hook mode: pre-tool-use, bar-guard, post-edit-bar-guard, stop, post-compact")
 	advisory := fs.Bool("advisory", false, "emit advisory context instead of blocking")
+	ask := fs.Bool("ask", false, "emit PreToolUse ask confirmation (and advisory Stop context) instead of hard-blocking")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -93,11 +99,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var resp hookResponse
 	switch resolvedMode {
 	case "pre-tool-use":
-		resp = handlePreToolUse(input, *advisory)
-	case "bar-guard", "post-edit-bar-guard":
-		resp = handleEditBarGuard(input, *advisory)
+		resp = handlePreToolUse(input, *advisory, *ask)
+	case "bar-guard":
+		resp = handleEditBarGuard(input, *advisory, *ask, false)
+	case "post-edit-bar-guard":
+		resp = handleEditBarGuard(input, *advisory, *ask, true)
 	case "stop":
-		resp = handleStop(input, *advisory)
+		resp = handleStop(input, *advisory, *ask)
 	case "post-compact", "session-start":
 		eventName := input.HookEventName
 		if eventName == "" {
@@ -113,7 +121,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "megapowers-enforce: unknown mode %q\n", resolvedMode)
 		return 2
 	}
-	if err := json.NewEncoder(stdout).Encode(resp); err != nil {
+	enc := json.NewEncoder(stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(resp); err != nil {
 		fmt.Fprintf(stderr, "megapowers-enforce: encode response: %v\n", err)
 		return 2
 	}
@@ -125,7 +135,7 @@ func inferMode(event string) string {
 	case "pretooluse":
 		return "pre-tool-use"
 	case "posttooluse":
-		return "bar-guard"
+		return "post-edit-bar-guard"
 	case "stop":
 		return "stop"
 	case "postcompact", "sessionstart":
@@ -135,10 +145,10 @@ func inferMode(event string) string {
 	}
 }
 
-func handlePreToolUse(input hookInput, advisory bool) hookResponse {
+func handlePreToolUse(input hookInput, advisory, ask bool) hookResponse {
 	switch strings.ToLower(input.ToolName) {
 	case "edit", "write", "multiedit", "notebookedit", "patch", "apply_patch":
-		return handleEditBarGuard(input, advisory)
+		return handleEditBarGuard(input, advisory, ask, false)
 	case "bash", "shell", "exec_command", "run_command":
 	default:
 		return hookResponse{}
@@ -163,61 +173,12 @@ func handlePreToolUse(input hookInput, advisory bool) hookResponse {
 			},
 		}
 	}
-	return hookResponse{
-		Decision: "block",
-		Reason:   reason,
-		HookSpecificOutput: &hookSpecificOutput{
-			HookEventName:            "PreToolUse",
-			PermissionDecision:       "deny",
-			PermissionDecisionReason: reason,
-		},
-	}
-}
-
-func handleEditBarGuard(input hookInput, advisory bool) hookResponse {
-	switch strings.ToLower(input.ToolName) {
-	case "edit", "write", "multiedit", "notebookedit", "patch", "apply_patch":
-	default:
-		return hookResponse{}
-	}
-	filePath := firstString(input.ToolInput, "file_path", "filePath", "path")
-	payloads := extractEditPayloads(input.ToolInput)
-	if len(payloads) == 0 {
-		return hookResponse{}
-	}
-	var finding string
-	for _, content := range payloads {
-		if f := inspectEditContent(filePath, content); f != "" {
-			finding = f
-			break
-		}
-	}
-	if finding == "" {
-		return hookResponse{}
-	}
-	eventName := input.HookEventName
-	if eventName == "" {
-		eventName = "PreToolUse"
-	}
-	isPre := strings.EqualFold(eventName, "PreToolUse")
-	reason := fmt.Sprintf("bar-guard detected verification weakening in %s: %s. Fix the root cause instead, or document a deliberate waiver with `bar-guard:allow <reason>`.", filePath, finding)
-	if advisory || !isPre {
+	if ask {
 		return hookResponse{
-			Decision: func() string {
-				if advisory {
-					return ""
-				}
-				return "block"
-			}(),
-			Reason: func() string {
-				if advisory {
-					return ""
-				}
-				return reason
-			}(),
 			HookSpecificOutput: &hookSpecificOutput{
-				HookEventName:     eventName,
-				AdditionalContext: reason,
+				HookEventName:            "PreToolUse",
+				PermissionDecision:       "ask",
+				PermissionDecisionReason: reason,
 			},
 		}
 	}
@@ -232,12 +193,227 @@ func handleEditBarGuard(input hookInput, advisory bool) hookResponse {
 	}
 }
 
-func extractEditPayloads(toolInput map[string]any) []string {
-	var out []string
-	for _, k := range []string{"new_string", "newString", "content", "patchText", "Replacement"} {
-		if v, ok := toolInput[k].(string); ok && v != "" {
-			out = append(out, v)
+type editUnit struct {
+	content     string
+	changedMask []bool
+}
+
+func handleEditBarGuard(input hookInput, advisory, ask, postEdit bool) hookResponse {
+	switch strings.ToLower(input.ToolName) {
+	case "edit", "write", "multiedit", "notebookedit", "patch", "apply_patch":
+	default:
+		return hookResponse{}
+	}
+	filePath := firstString(input.ToolInput, "file_path", "filePath", "path")
+	units := extractEditUnits(input.ToolInput)
+	if len(units) == 0 {
+		return hookResponse{}
+	}
+	var finding string
+	for _, unit := range units {
+		if f := inspectEditContent(filePath, unit.content, unit.changedMask); f != "" {
+			finding = f
+			break
 		}
+	}
+	if finding == "" {
+		return hookResponse{}
+	}
+	eventName := input.HookEventName
+	if postEdit {
+		eventName = "PostToolUse"
+	} else if eventName == "" {
+		eventName = "PreToolUse"
+	}
+	isPre := !postEdit && strings.EqualFold(eventName, "PreToolUse")
+	reason := fmt.Sprintf("bar-guard detected verification weakening in %s: %s. Fix the root cause instead, or document a deliberate waiver with `bar-guard:allow <reason>`.", filePath, finding)
+	if advisory || !isPre {
+		return hookResponse{
+			Decision: func() string {
+				if advisory || ask || postEdit {
+					return ""
+				}
+				return "block"
+			}(),
+			Reason: func() string {
+				if advisory || ask || postEdit {
+					return ""
+				}
+				return reason
+			}(),
+			HookSpecificOutput: &hookSpecificOutput{
+				HookEventName:     eventName,
+				AdditionalContext: reason,
+			},
+		}
+	}
+	if ask {
+		return hookResponse{
+			HookSpecificOutput: &hookSpecificOutput{
+				HookEventName:            "PreToolUse",
+				PermissionDecision:       "ask",
+				PermissionDecisionReason: reason,
+			},
+		}
+	}
+	return hookResponse{
+		Decision: "block",
+		Reason:   reason,
+		HookSpecificOutput: &hookSpecificOutput{
+			HookEventName:            "PreToolUse",
+			PermissionDecision:       "deny",
+			PermissionDecisionReason: reason,
+		},
+	}
+}
+
+func extractPatchEditUnits(patchText string) []editUnit {
+	lines := strings.Split(patchText, "\n")
+	isApplyPatch := false
+	hasDiffGit := false
+	hasHunk := false
+	hasMinusHeader := false
+	hasPlusHeader := false
+	for _, l := range lines {
+		if l == "*** Begin Patch" || strings.HasPrefix(l, "*** Update File:") || strings.HasPrefix(l, "*** Add File:") {
+			isApplyPatch = true
+		}
+		if strings.HasPrefix(l, "diff --git ") {
+			hasDiffGit = true
+		}
+		if unifiedHunkHeaderPattern.MatchString(l) {
+			hasHunk = true
+		}
+		if strings.HasPrefix(l, "--- ") {
+			hasMinusHeader = true
+		}
+		if strings.HasPrefix(l, "+++ ") {
+			hasPlusHeader = true
+		}
+	}
+	isUnifiedDiff := !isApplyPatch && (hasDiffGit || hasHunk || (hasMinusHeader && hasPlusHeader))
+	if !isApplyPatch && !isUnifiedDiff {
+		return []editUnit{{content: patchText}}
+	}
+	var units []editUnit
+	var curLines []string
+	var curMask []bool
+	flush := func() {
+		if len(curLines) > 0 {
+			units = append(units, editUnit{
+				content:     strings.Join(curLines, "\n"),
+				changedMask: curMask,
+			})
+			curLines = nil
+			curMask = nil
+		}
+	}
+	inHunk := false
+	oldRem, newRem := 0, 0
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if isApplyPatch {
+			if line == "*** Begin Patch" || line == "*** End Patch" ||
+				strings.HasPrefix(line, "*** Update File:") ||
+				strings.HasPrefix(line, "*** Delete File:") ||
+				strings.HasPrefix(line, "*** Move to:") {
+				flush()
+				inHunk = false
+				continue
+			}
+			if strings.HasPrefix(line, "*** Add File:") {
+				flush()
+				inHunk = true
+				continue
+			}
+			if line == "@@" || strings.HasPrefix(line, "@@ ") {
+				flush()
+				inHunk = true
+				continue
+			}
+			if !inHunk {
+				continue
+			}
+			if strings.HasPrefix(line, "+") {
+				curLines = append(curLines, line[1:])
+				curMask = append(curMask, true)
+			} else if strings.HasPrefix(line, " ") {
+				curLines = append(curLines, line[1:])
+				curMask = append(curMask, false)
+			}
+			continue
+		}
+		if oldRem > 0 || newRem > 0 {
+			if strings.HasPrefix(line, "+") {
+				curLines = append(curLines, line[1:])
+				curMask = append(curMask, true)
+				if newRem > 0 {
+					newRem--
+				}
+			} else if strings.HasPrefix(line, "-") {
+				if oldRem > 0 {
+					oldRem--
+				}
+			} else if strings.HasPrefix(line, `\`) {
+				// "\ No newline at end of file" does not affect counts.
+			} else {
+				if strings.HasPrefix(line, " ") {
+					curLines = append(curLines, line[1:])
+				} else {
+					curLines = append(curLines, line)
+				}
+				curMask = append(curMask, false)
+				if oldRem > 0 {
+					oldRem--
+				}
+				if newRem > 0 {
+					newRem--
+				}
+			}
+			if oldRem == 0 && newRem == 0 {
+				flush()
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "diff --git ") {
+			flush()
+			oldRem, newRem = 0, 0
+			continue
+		}
+		if strings.HasPrefix(line, "--- ") && i+1 < len(lines) && strings.HasPrefix(lines[i+1], "+++ ") {
+			flush()
+			i++
+			continue
+		}
+		if m := unifiedHunkHeaderPattern.FindStringSubmatch(line); m != nil {
+			flush()
+			oldRem = 1
+			if m[2] != "" {
+				if n, err := strconv.Atoi(m[2]); err == nil {
+					oldRem = n
+				}
+			}
+			newRem = 1
+			if m[4] != "" {
+				if n, err := strconv.Atoi(m[4]); err == nil {
+					newRem = n
+				}
+			}
+		}
+	}
+	flush()
+	return units
+}
+
+func extractEditUnits(toolInput map[string]any) []editUnit {
+	var out []editUnit
+	for _, k := range []string{"new_string", "newString", "content", "Replacement"} {
+		if v, ok := toolInput[k].(string); ok && v != "" {
+			out = append(out, editUnit{content: v})
+		}
+	}
+	if v, ok := toolInput["patchText"].(string); ok && v != "" {
+		out = append(out, extractPatchEditUnits(v)...)
 	}
 	if edits, ok := toolInput["edits"].([]any); ok {
 		for _, item := range edits {
@@ -247,7 +423,7 @@ func extractEditPayloads(toolInput map[string]any) []string {
 			}
 			for _, k := range []string{"new_string", "newString", "content", "Replacement"} {
 				if v, ok := m[k].(string); ok && v != "" {
-					out = append(out, v)
+					out = append(out, editUnit{content: v})
 				}
 			}
 		}
@@ -271,7 +447,7 @@ func hasVerificationResultOrGap(msg string) bool {
 	return false
 }
 
-func handleStop(input hookInput, advisory bool) hookResponse {
+func handleStop(input hookInput, advisory, ask bool) hookResponse {
 	if input.StopHookActive {
 		return hookResponse{}
 	}
@@ -284,7 +460,7 @@ func handleStop(input hookInput, advisory bool) hookResponse {
 		return hookResponse{}
 	}
 	reason := fmt.Sprintf("Modified code files (%s) lack a fresh verification command/result or explicit NOT VERIFIED gap in the final message. Run the relevant check or state what remains unverified.", strings.Join(dirty, ", "))
-	if advisory {
+	if advisory || ask {
 		return hookResponse{
 			HookSpecificOutput: &hookSpecificOutput{
 				HookEventName:     "Stop",
@@ -298,9 +474,79 @@ func handleStop(input hookInput, advisory bool) hookResponse {
 	}
 }
 
-func inspectEditContent(_, content string) string {
-	for _, line := range strings.Split(content, "\n") {
+func hasEmptyPythonExceptSuite(lines []string, changedMask []bool) bool {
+	for i := 0; i < len(lines); i++ {
+		if waiverPattern.MatchString(lines[i]) {
+			continue
+		}
+		m := pythonExceptHeaderPattern.FindStringSubmatch(lines[i])
+		if m == nil {
+			continue
+		}
+		baseIndent := len(m[1])
+		var suiteIndices []int
+		for j := i + 1; j < len(lines); j++ {
+			trimmed := strings.TrimSpace(lines[j])
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			indent := len(lines[j]) - len(strings.TrimLeft(lines[j], " \t"))
+			if indent <= baseIndent {
+				break
+			}
+			suiteIndices = append(suiteIndices, j)
+		}
+		if len(suiteIndices) == 1 && pythonPassLinePattern.MatchString(lines[suiteIndices[0]]) {
+			passIdx := suiteIndices[0]
+			if waiverPattern.MatchString(lines[passIdx]) {
+				continue
+			}
+			if changedMask == nil || changedMask[i] || changedMask[passIdx] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasMultilineBraceEmptyError(filteredLines []string, changedMask []bool) bool {
+	joined := strings.Join(filteredLines, "\n")
+	if changedMask == nil {
+		return multilineBraceEmptyErrorPattern.MatchString(joined)
+	}
+	matches := multilineBraceEmptyErrorPattern.FindAllStringIndex(joined, -1)
+	if len(matches) == 0 {
+		return false
+	}
+	lineStarts := make([]int, len(filteredLines))
+	offset := 0
+	for i, line := range filteredLines {
+		lineStarts[i] = offset
+		offset += len(line) + 1
+	}
+	for _, span := range matches {
+		start, end := span[0], span[1]-1
+		for i, line := range filteredLines {
+			ls := lineStarts[i]
+			le := ls + len(line)
+			if le >= start && ls <= end && changedMask[i] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func inspectEditContent(_, content string, changedMask []bool) string {
+	lines := strings.Split(content, "\n")
+	filtered := make([]string, 0, len(lines))
+	for i, line := range lines {
 		if waiverPattern.MatchString(line) {
+			filtered = append(filtered, "/* bar-guard-waived */")
+			continue
+		}
+		filtered = append(filtered, line)
+		if changedMask != nil && !changedMask[i] {
 			continue
 		}
 		if skipPattern.MatchString(line) {
@@ -312,6 +558,9 @@ func inspectEditContent(_, content string) string {
 		if emptyErrorPattern.MatchString(line) {
 			return "empty error handler"
 		}
+	}
+	if hasMultilineBraceEmptyError(filtered, changedMask) || hasEmptyPythonExceptSuite(lines, changedMask) {
+		return "empty error handler"
 	}
 	return ""
 }
@@ -666,7 +915,109 @@ func stripLeadingEnvAndWrappers(tokens []string) []string {
 	return tokens
 }
 
+type heredocSpec struct {
+	delimiter string
+	stripTabs bool
+}
+
+func stripHeredocBodies(command string) string {
+	if !strings.Contains(command, "<<") {
+		return command
+	}
+	lines := strings.Split(command, "\n")
+	out := make([]string, 0, len(lines))
+	var pending []heredocSpec
+	for _, line := range lines {
+		if len(pending) > 0 {
+			top := pending[0]
+			candidate := line
+			if top.stripTabs {
+				candidate = strings.TrimLeft(candidate, "\t")
+			}
+			if candidate == top.delimiter {
+				pending = pending[1:]
+			}
+			continue
+		}
+		out = append(out, line)
+		var quote byte
+		escaped := false
+		for i := 0; i < len(line); i++ {
+			c := line[i]
+			if escaped {
+				escaped = false
+				continue
+			}
+			if quote == 0 && c == '\\' {
+				escaped = true
+				continue
+			}
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+				continue
+			}
+			if c == '\'' || c == '"' {
+				quote = c
+				continue
+			}
+			if c == '<' && i+1 < len(line) && line[i+1] == '<' {
+				if i+2 < len(line) && line[i+2] == '<' {
+					i += 2
+					continue
+				}
+				j := i + 2
+				stripTabs := false
+				if j < len(line) && line[j] == '-' {
+					stripTabs = true
+					j++
+				}
+				for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+					j++
+				}
+				var delim strings.Builder
+				var dq byte
+				for j < len(line) {
+					ch := line[j]
+					if dq != 0 {
+						if ch == dq {
+							dq = 0
+							j++
+							continue
+						}
+						delim.WriteByte(ch)
+						j++
+						continue
+					}
+					if ch == '\'' || ch == '"' {
+						dq = ch
+						j++
+						continue
+					}
+					if ch == '\\' && j+1 < len(line) {
+						delim.WriteByte(line[j+1])
+						j += 2
+						continue
+					}
+					if ch == ' ' || ch == '\t' || ch == '\r' || ch == ';' || ch == '&' || ch == '|' || ch == '<' || ch == '>' || ch == '(' || ch == ')' {
+						break
+					}
+					delim.WriteByte(ch)
+					j++
+				}
+				if delim.Len() > 0 {
+					pending = append(pending, heredocSpec{delimiter: delim.String(), stripTabs: stripTabs})
+				}
+				i = j - 1
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func splitShellSegments(s string) []string {
+	s = stripHeredocBodies(s)
 	var segments []string
 	var cur strings.Builder
 	var quote byte

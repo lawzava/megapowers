@@ -1,0 +1,10 @@
+{
+  "name": "megapowers-enforce",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./megapowers-enforce.mjs",
+    "./server": "./megapowers-enforce.mjs",
+    "./v1": "./v1.mjs"
+  }
+}
