@@ -133,9 +133,6 @@ func runSecurityLint(args []string) int {
 			return 2
 		}
 		if st.Mode()&os.ModeSymlink != 0 {
-			if isExpectedSkillLink(root, f, rel) {
-				continue
-			}
 			fmt.Fprintf(os.Stderr, "security-lint: refusing symlink input: %s\n", displayPath(rel))
 			return 2
 		}
@@ -321,6 +318,7 @@ func isTestFixture(rel string) bool {
 	return strings.Contains(clean, "/tests/") ||
 		strings.Contains(clean, "/fixtures/") ||
 		strings.HasSuffix(clean, ".test.sh") ||
+		strings.HasSuffix(clean, ".test.mjs") ||
 		strings.HasSuffix(clean, "_test.go")
 }
 
@@ -372,24 +370,6 @@ func listArgsScope(args []string) ([]string, error) {
 		return nil, fmt.Errorf("unsupported")
 	}
 	return files, nil
-}
-
-func isExpectedSkillLink(root, path, rel string) bool {
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if len(parts) != 3 || parts[0] != ".agents" || parts[1] != "skills" || parts[2] == "" {
-		return false
-	}
-	target, err := os.Readlink(path)
-	if err != nil || filepath.IsAbs(target) {
-		return false
-	}
-	resolved := filepath.Clean(filepath.Join(filepath.Dir(path), target))
-	targetRel, err := filepath.Rel(root, resolved)
-	if err != nil {
-		return false
-	}
-	want := filepath.Join("plugins", "megapowers", "skills", parts[2])
-	return targetRel == want
 }
 
 func relpath(root, p string) string {
