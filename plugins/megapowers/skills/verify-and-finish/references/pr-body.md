@@ -10,12 +10,17 @@ show the change in its smallest visual form: a short call tree, file tree,
 before and after snippet, or Mermaid diagram. Skip the visual when one
 sentence already says it.
 
-## Evidence
+## Verification proof (automated 80%)
 
-Show before and after for each behavior the change claims:
+After the summary, show first what automation already proved, before and after
+for each claimed behavior:
 
 - the command or user journey you ran, and its result on each side;
-- the commit the evidence belongs to;
+- the commit the evidence belongs to, and the risk tier if the repository
+  assigns one;
+- visual before and after artifacts, or shadow or differential replay results,
+  when the change has them;
+- the independent or cross-vendor review verdict and any open finding;
 - what the evidence does not cover, such as deployment, other platforms, or
   load.
 
@@ -26,6 +31,11 @@ or transition table from the user's point of view.
 
 Link saved logs or screenshots instead of pasting long output. Keep secrets,
 private hosts, and raw agent transcripts out of the body.
+
+## Load-bearing surface (human 20%)
+
+Name the 2 to 5 invariants, state transitions, or sensitive paths that need
+human judgment, each with its file and line. Leave the rest to the proof above.
 
 ## Merge risk
 
