@@ -32,6 +32,9 @@ State intent, scope, non-goals, and observable requirements before the plan.
 Map requirements to scenarios, tasks, and an acceptance oracle, including
 failures, boundaries, and unnamed inputs. Distinguish proposed, implemented, and verified behavior;
 reconcile specifications with code and tests.
+Before coding, name the concrete acceptance check: compiler, types, unit and
+race tests; shadow or differential replay of recorded inputs; or visual
+before/after browser proof. Gate dual-path migrations with temporary lint that fails on one-sided changes.
 
 Use requirement IDs and deltas only when the repository uses them.
 When an `openspec/` directory exists, read [OpenSpec conventions](references/openspec.md).

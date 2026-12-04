@@ -1,0 +1,60 @@
+{
+  "no_cycles": true,
+  "max_file_lines": [
+    {
+      "glob": "**/*.go",
+      "exclude_globs": [
+        "**/*_test.go",
+        "evals/studies/installed-ab/run.go",
+        "evals/tools/sandbox-broker/main.go",
+        "scripts/cmd/opencode-mine/main.go",
+        "extras/scripts/writing-agent-instructions/session-mine.go",
+        "evals/studies/trigger-recall/run.go",
+        "scripts/internal/maintain/directory_validate.go"
+      ],
+      "max_lines": 1200,
+      "reason": "Large files hide unrelated responsibilities; listed exclusions predate this rule.",
+      "fix": "Split the file into focused files in the same package."
+    },
+    {
+      "glob": "extras/**/*.mjs",
+      "exclude_globs": ["**/*.test.mjs"],
+      "max_lines": 1200,
+      "reason": "Large plugin modules hide unrelated responsibilities.",
+      "fix": "Move a cohesive part into a separate module in the same directory."
+    }
+  ],
+  "forbid_imports": [
+    {
+      "from_glob": "extras/**/*.mjs",
+      "exclude_globs": ["**/*.test.mjs"],
+      "forbid_import_glob": "**/*.test.mjs",
+      "reason": "Enforcement modules are copied into user setups without their tests.",
+      "fix": "Move the shared code into a non-test module and import that."
+    },
+    {
+      "from_glob": "extras/**/*.go",
+      "forbid_import_glob": "github.com/lawzava/megapowers/**",
+      "reason": "Extras scripts are copied and run outside this repository.",
+      "fix": "Use the standard library or copy the small helper into the script."
+    },
+    {
+      "from_glob": "internal/**/*.go",
+      "forbid_import_glob": "github.com/lawzava/megapowers/scripts/**",
+      "reason": "Root internal packages are shared leaves for scripts and evals.",
+      "fix": "Move the needed code into internal/ or invert the dependency."
+    },
+    {
+      "from_glob": "internal/**/*.go",
+      "forbid_import_glob": "github.com/lawzava/megapowers/evals/**",
+      "reason": "Root internal packages are shared leaves for scripts and evals.",
+      "fix": "Move the needed code into internal/ or invert the dependency."
+    },
+    {
+      "from_glob": "scripts/**/*.go",
+      "forbid_import_glob": "github.com/lawzava/megapowers/evals/**",
+      "reason": "Repository maintenance must not depend on the eval harness.",
+      "fix": "Move shared code into internal/."
+    }
+  ]
+}

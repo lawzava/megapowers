@@ -5,6 +5,16 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## Unreleased
+
+### Added
+
+- `design-and-plan` names the verification oracle before coding, with a
+  temporary paired-change lint gate for dual-path migrations.
+- `verify-and-finish` PR body guide leads with automated verification proof,
+  then the 2 to 5 load-bearing items that need human review.
+- Root `blueprint.json` and `.archlint.json` for local delivery tooling.
+
 ## 0.60.0 - 2026-12-01
 
 ### Added
