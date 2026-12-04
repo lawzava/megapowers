@@ -1,0 +1,58 @@
+{
+  "repo": "lawzava/megapowers",
+  "base_branch": "main",
+  "merge_policy": "lawzava-rule",
+  "setup_commands": [
+    ["shellcheck", "--version"],
+    ["bwrap", "--die-with-parent", "--new-session", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--unshare-net", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--", "/usr/bin/true"],
+    ["jq", "--version"],
+    ["rg", "--version"]
+  ],
+  "gates": {
+    "fmt": ["gofmt", "-l", "."],
+    "lint": ["go", "run", "./scripts/cmd/maintainer", "validate"],
+    "test": ["go", "run", "./evals/cmd/evaltool", "run-all"],
+    "archlint": ["archlint", "."]
+  },
+  "risk_tiers": {
+    "tier0_mechanical_globs": ["docs/**", "**/*.md", "**/*_test.go", "**/*.test.*"],
+    "tier0_max_changed_lines": 100,
+    "tier2_deny_zone_globs": [
+      ".github/workflows/**",
+      "**/hooks/**",
+      "**/security/**",
+      "**/*policy*",
+      "**/*secret*",
+      "**/hooks.json",
+      "extras/enforcement/**",
+      "plugins/megapowers/skills/**",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "scripts/release.sh",
+      "scripts/security-lint*",
+      "scripts/cmd/security-lint/**",
+      ".claude-plugin/**",
+      "plugins/megapowers/.claude-plugin/**",
+      "plugins/megapowers/.codex-plugin/**",
+      "plugins/megapowers/plugin.json"
+    ]
+  },
+  "max_gate_retries": 2,
+  "max_review_rounds": 2,
+  "plan": {
+    "model": "claude-agent/claude-opus-5-5",
+    "effort": "high",
+    "max_turns": 20
+  },
+  "build": {
+    "model": "claude-agent/claude-opus-5-5",
+    "effort": "high",
+    "max_turns": 40
+  },
+  "review": {
+    "model": "openai/gpt-6.2-sol-fast",
+    "effort": "high",
+    "max_turns": 15
+  },
+  "ci_watch": true
+}
