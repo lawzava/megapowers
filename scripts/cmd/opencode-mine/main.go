@@ -345,15 +345,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "opencode-mine: %v\n", err)
 			return 1
 		}
-		return 0
+	} else {
+		switch typed := report.(type) {
+		case correctionsReport:
+			printCorrections(stdout, typed)
+		case recallReport:
+			printRecall(stdout, typed)
+		case scorecardReport:
+			printScorecard(stdout, typed)
+		}
 	}
-	switch typed := report.(type) {
-	case correctionsReport:
-		printCorrections(stdout, typed)
-	case recallReport:
-		printRecall(stdout, typed)
-	case scorecardReport:
-		printScorecard(stdout, typed)
+	if stats.skippedSources > 0 || stats.partialSources > 0 {
+		fmt.Fprintf(stderr, "opencode-mine: incomplete sources: skipped %d, partial %d\n", stats.skippedSources, stats.partialSources)
+		return 1
 	}
 	return 0
 }

@@ -83,6 +83,21 @@ corrections, recall, scorecard, format, topic, limit, since, and sanitize option
 as session-mine. It prints the existing per-source report fields, including
 by_source, status, environment, skipped_sources, partial_sources,
 skipped_sessions, and deduplicated_sessions. It reads offline files only.
+The built miner binary exits 0 when no recorded source is skipped or partial,
+1 when a recorded source is skipped or partial (after printing the report to
+stdout) or JSON encoding fails, and 2 on option errors. Source health
+currently tracks OpenCode exports only: a missing Claude or Codex transcript
+root is not counted as skipped or partial.
+
+`go run` reports any non-zero program exit as shell status 1, so the
+`go run` examples cannot tell exit 1 from exit 2 for either tool. Scripts that
+branch on these binary exit statuses should build the tool and invoke the
+binary directly:
+
+```sh
+go build -o "${TMPDIR:?}/opencode-mine" ./scripts/cmd/opencode-mine
+"$TMPDIR/opencode-mine" scorecard --workspace "$PWD" --opencode-export "$export_dir"
+```
 
 To combine sources, run the repository miner with `--harness all` and the same
 workspace/date filters used for session-mine. This also reads Claude Code and
