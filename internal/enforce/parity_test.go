@@ -1,4 +1,4 @@
-package main
+package enforce
 
 import (
 	"bufio"
@@ -35,7 +35,7 @@ type parityCase struct {
 
 func loadParityCorpus(t *testing.T) []parityCase {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "..", "fixtures", "enforce-parity.jsonl"))
+	f, err := os.Open(filepath.Join("..", "..", "extras", "enforcement", "fixtures", "enforce-parity.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}

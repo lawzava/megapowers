@@ -1,4 +1,4 @@
-package main
+package blueprint
 
 import (
 	"bytes"
@@ -575,11 +575,40 @@ func TestTextPathsConvertBackslashesAndRejectTraversal(t *testing.T) {
 	if code, _ := tier(t, []string{"-files-from", "-"}, ".github\\workflows\\..\\notes.md\n"); code != 1 {
 		t.Fatalf("-files-from backslash traversal: exit %d, want 1", code)
 	}
+	if code, _ := tier(t, []string{`C:\repo\docs\a.md`}, ""); code != 1 {
+		t.Fatalf("positional Windows drive path: exit %d, want 1", code)
+	}
+	if code, _ := tier(t, []string{"-files-from", "-"}, "C:\\repo\\docs\\a.md\n"); code != 1 {
+		t.Fatalf("-files-from Windows drive path: exit %d, want 1", code)
+	}
 	lit := ".github/workflows/..\\notes.md"
 	if code, tr := tier(t, []string{"-files-from0", "-"}, lit+"\x00"); code != 0 || tr != 2 {
 		t.Fatalf("-files-from0 literal backslash: code %d tier %d, want 0/2", code, tr)
 	}
 	if code, tr := tier(t, []string{"-name-status-z", "-"}, "M\x00"+lit+"\x00"); code != 0 || tr != 2 {
 		t.Fatalf("-name-status-z literal backslash: code %d tier %d, want 0/2", code, tr)
+	}
+}
+
+func TestCLIOmittedLinesCannotQualifyTier0(t *testing.T) {
+	bpPath := repoFile(t, "blueprint.json")
+	runTier := func(args ...string) Result {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		code := run(append([]string{"-blueprint", bpPath}, args...), strings.NewReader(""), &out, &errOut)
+		if code != 0 {
+			t.Fatalf("run(%v) exited %d stderr=%q", args, code, errOut.String())
+		}
+		var res Result
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatalf("parse JSON: %v (%s)", err, out.String())
+		}
+		return res
+	}
+	if res := runTier("docs/guide.md"); res.Tier != 1 {
+		t.Fatalf("omitted -lines on docs must stay Tier 1, got %+v", res)
+	}
+	if res := runTier("-lines", "0", "docs/guide.md"); res.Tier != 0 {
+		t.Fatalf("explicit -lines 0 on docs must qualify Tier 0, got %+v", res)
 	}
 }

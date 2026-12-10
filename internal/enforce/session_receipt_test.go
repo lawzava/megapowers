@@ -1,4 +1,4 @@
-package main
+package enforce
 
 import (
 	"bytes"
@@ -754,7 +754,7 @@ func TestDiffDirtyDetectsRevertedOrDeletedFileAfterGate(t *testing.T) {
 }
 
 func TestClaudeHooksConfigIncludesSessionStart(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "claude", "hooks.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "extras", "enforcement", "claude", "hooks.json"))
 	if err != nil {
 		t.Fatalf("read claude/hooks.json: %v", err)
 	}

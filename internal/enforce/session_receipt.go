@@ -1,4 +1,4 @@
-package main
+package enforce
 
 import (
 	"crypto/sha256"

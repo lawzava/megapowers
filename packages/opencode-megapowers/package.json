@@ -1,0 +1,27 @@
+{
+  "name": "opencode-megapowers",
+  "version": "0.60.0",
+  "description": "Standalone OpenCode V2 plugin for Megapowers: enforcement guards, bar-guard, session receipts, runaway loop protection, compaction anchor, and skill-catalog registration.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./server": "./src/index.mjs",
+    "./v1": "./src/v1.mjs",
+    "./runaway-guard": "./src/runaway-guard.mjs",
+    "./skill-catalog": "./src/skill-catalog.mjs"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lawzava/megapowers.git",
+    "directory": "packages/opencode-megapowers"
+  },
+  "homepage": "https://github.com/lawzava/megapowers"
+}

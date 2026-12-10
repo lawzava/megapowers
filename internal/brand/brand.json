@@ -1,0 +1,11 @@
+{
+  "slug": "megapowers",
+  "display_name": "Megapowers",
+  "cli": "megapowers",
+  "enforce_binary": "megapowers-enforce",
+  "npm_package": "megapowers",
+  "opencode_package": "opencode-megapowers",
+  "companion_plugin": "megapowers-factory",
+  "repo": "lawzava/megapowers",
+  "homepage": "https://github.com/lawzava/megapowers"
+}

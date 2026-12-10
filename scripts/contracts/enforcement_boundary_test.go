@@ -3,6 +3,7 @@ package contracts
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -92,5 +93,67 @@ func TestEnforcementValidateRunsAllOpenCodeNodeSuites(t *testing.T) {
 
 	if _, err := maintain.OpenCodeTestFiles(t.TempDir()); err == nil {
 		t.Error("OpenCodeTestFiles on directory with no *.test.mjs must return an error")
+	}
+}
+
+func TestFactoryCompanionPluginBoundaryAndGracefulHook(t *testing.T) {
+	root := repoRoot(t)
+	factoryRoot := filepath.Join(root, "plugins", "megapowers-factory")
+	for _, rel := range []string{
+		".claude-plugin/plugin.json",
+		"hooks/hooks.json",
+		"bin/megapowers-hook.sh",
+		"commands/ready.md",
+		"commands/factory.md",
+		"commands/verify.md",
+		"commands/sync.md",
+		"commands/review.md",
+		"agents/verifier.md",
+		"README.md",
+	} {
+		if _, err := os.Stat(filepath.Join(factoryRoot, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("missing factory companion file %s: %v", rel, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(factoryRoot, "skills")); !os.IsNotExist(err) {
+		t.Error("plugins/megapowers-factory must not ship a skills/ directory")
+	}
+
+	// Hook wrapper must never brick when binary is absent (exit 0, SessionStart emits hint).
+	hookScript := filepath.Join(factoryRoot, "bin", "megapowers-hook.sh")
+	emptyHome := t.TempDir()
+	env := []string{"HOME=" + emptyHome, "PATH=/usr/bin:/bin", "MEGAPOWERS_BIN="}
+	out, code := run(t, root, env, hookScript, "--mode", "session-start")
+	if code != 0 || !strings.Contains(out, "megapowers init --binary-only") {
+		t.Fatalf("missing-binary session-start must exit 0 with setup hint, got code=%d out=%q", code, out)
+	}
+	out, code = run(t, root, env, hookScript, "--mode", "pre-tool-use", "--ask")
+	if code != 0 || strings.TrimSpace(out) != "" {
+		t.Fatalf("missing-binary pre-tool-use must exit 0 cleanly, got code=%d out=%q", code, out)
+	}
+
+	// F13: Installed-binary branch at the default ~/.config/megapowers/bin/megapowers
+	// path (without MEGAPOWERS_BIN) delegates cleanly to `megapowers enforce`.
+	installedHome := t.TempDir()
+	defaultBin := filepath.Join(installedHome, ".config", "megapowers", "bin", "megapowers")
+	if err := os.MkdirAll(filepath.Dir(defaultBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if buildOut, buildCode := run(t, root, nil, "go", "build", "-o", defaultBin, "./cmd/megapowers"); buildCode != 0 {
+		t.Fatalf("build cmd/megapowers failed (exit %d):\n%s", buildCode, buildOut)
+	}
+	liveEnv := []string{"HOME=" + installedHome, "PATH=/usr/bin:/bin", "MEGAPOWERS_BIN="}
+	liveOut, liveCode := run(t, root, liveEnv, hookScript, "--mode", "session-start")
+	if liveCode != 0 || !strings.Contains(liveOut, "factual anchor") {
+		t.Fatalf("installed-binary session-start must emit factual anchor, got code=%d out=%q", liveCode, liveOut)
+	}
+	// Verify PreToolUse delegates stdin payload and escalates destructive command.
+	cmd := exec.Command(hookScript, "--mode", "pre-tool-use", "--ask")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), liveEnv...)
+	cmd.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git push --force origin main"}}`)
+	rawResp, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(rawResp), `"permissionDecision":"ask"`) {
+		t.Fatalf("installed-binary pre-tool-use must escalate destructive push to ask, got err=%v out=%q", err, string(rawResp))
 	}
 }

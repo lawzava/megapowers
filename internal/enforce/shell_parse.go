@@ -1,4 +1,4 @@
-package main
+package enforce
 
 import (
 	"path/filepath"

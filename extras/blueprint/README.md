@@ -2,12 +2,15 @@
 
 `blueprint.schema.json` describes a `blueprint.json` that any repository can
 carry. It sets setup probes, gates, risk tiers, sandbox, merge policy and
-roles for an autonomous ticket run. `classify.go` is a stdlib-only Go tool
-that validates a blueprint and assigns a risk tier to a diff.
+roles for an autonomous ticket run. Run the classifier inside this repository
+via `go run ./extras/blueprint/classify.go`, or use the standalone unified CLI
+binary (`megapowers blueprint ...`) in any other repository.
 
 ```bash
 go run ./extras/blueprint/classify.go -blueprint blueprint.json -validate
 git diff --no-renames --name-only -z main...HEAD | go run ./extras/blueprint/classify.go -lines 40 -files-from0 -
+# Or from any repository with the unified binary:
+git diff --no-renames --name-only -z main...HEAD | megapowers blueprint -blueprint blueprint.json -lines 40 -files-from0 -
 ```
 
 Always pass `--no-renames -z` with `-files-from0 -` (or `git diff --name-status -z main...HEAD`
