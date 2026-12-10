@@ -149,6 +149,7 @@ func runSessionMineStreamsTimed(t *testing.T, root, exportTool string, env []str
 		exportArgs = append(exportArgs, "--all-workspaces")
 	}
 	var elapsed time.Duration
+	exportIncomplete := false
 	if !both {
 		cmd := exec.Command(exportTool, exportArgs...)
 		cmd.Dir, cmd.Env = root, append(os.Environ(), env...)
@@ -167,6 +168,7 @@ func runSessionMineStreamsTimed(t *testing.T, root, exportTool string, env []str
 		wantCode := 0
 		if health.Status != "complete" {
 			wantCode = 1
+			exportIncomplete = true
 		}
 		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != wantCode {
 			t.Fatalf("exporter exit: %v; %s %s", err, out.String(), errout.String())
@@ -178,8 +180,16 @@ func runSessionMineStreamsTimed(t *testing.T, root, exportTool string, env []str
 	cmd.Dir, cmd.Env = root, append(os.Environ(), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("session-mine: %v %s %s", err, stdout.String(), stderr.String())
+	err := cmd.Run()
+	wantMineCode := 0
+	if !both && exportIncomplete {
+		wantMineCode = 1
+	}
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != wantMineCode {
+		t.Fatalf("session-mine exit (want %d): %v %s %s", wantMineCode, err, stdout.String(), stderr.String())
+	}
+	if wantMineCode == 1 && !strings.Contains(stderr.String(), "incomplete sources:") {
+		t.Fatalf("session-mine incomplete diagnostic missing: %s", stderr.String())
 	}
 	return stdout.String(), exportStderr + stderr.String(), elapsed
 }
@@ -652,14 +662,14 @@ func TestSessionMineOpenCodeOfflineBoundary(t *testing.T) {
 	cmd.Dir, cmd.Env = root, append(os.Environ(), env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	data, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err, stderr.String())
+	data, _ := cmd.Output()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("skipped source must exit 1: %s %s", data, stderr.String())
 	}
 	var report struct {
 		Skipped int `json:"skipped_sources"`
 	}
-	if json.Unmarshal(data, &report) != nil || report.Skipped != 1 || !strings.Contains(stderr.String(), "not read") {
+	if json.Unmarshal(data, &report) != nil || report.Skipped != 1 || !strings.Contains(stderr.String(), "not read") || !strings.Contains(stderr.String(), "incomplete sources: skipped 1, partial 0") {
 		t.Fatalf("default offline behavior: %s %s", data, stderr.String())
 	}
 	if _, err := os.Stat(filepath.Join(fixture, "calls")); !os.IsNotExist(err) {
