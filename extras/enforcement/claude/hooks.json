@@ -1,12 +1,24 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "megapowers-enforce --mode session-start",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode pre-tool-use"
+            "command": "megapowers-enforce --mode pre-tool-use --ask",
+            "timeout": 5
           }
         ]
       },
@@ -15,7 +27,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode bar-guard"
+            "command": "megapowers-enforce --mode bar-guard --ask",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "megapowers-enforce --mode post-tool-use --ask",
+            "timeout": 5
           }
         ]
       }
@@ -25,7 +50,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode stop"
+            "command": "megapowers-enforce --mode stop --ask",
+            "timeout": 5
           }
         ]
       }
@@ -35,7 +61,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode post-compact"
+            "command": "megapowers-enforce --mode post-compact",
+            "timeout": 5
           }
         ]
       }

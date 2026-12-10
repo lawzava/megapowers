@@ -1,6 +1,26 @@
 // Command megapowers-enforce is an optional, opt-in deterministic hook handler
 // for Claude Code and Codex CLI. It lives outside plugins/megapowers/ so the
 // shipped plugin remains passive and code-free.
+//
+// Modes (--mode; empty infers the mode from hook_event_name):
+//
+//   - pre-tool-use: shell commands are checked for hook or signing bypass
+//     (--no-verify, --no-gpg-sign, git commit -n, HUSKY=0, LEFTHOOK=0,
+//     -c core.hooksPath=) and foreground sleep, then for external or
+//     destructive effects. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1 skips only
+//     the external or destructive check. Edit tools run bar-guard.
+//   - post-tool-use: records code files edited by this session and passing
+//     verification commands in a 0600 receipt under os.TempDir(), then
+//     returns post-edit bar-guard diagnostics.
+//   - bar-guard, post-edit-bar-guard: verification-weakening checks for edits.
+//   - stop: with a session receipt, blocks a completion claim only when this
+//     session edited code after its last passing check (a NOT VERIFIED gap
+//     passes; prose receipts do not). Without a receipt, it falls back to
+//     dirty git files plus a prose receipt.
+//   - post-compact, session-start: emit the factual session anchor.
+//
+// --advisory emits context instead of blocking; --ask asks on PreToolUse and
+// warns without blocking on Stop.
 package main
 
 import (
@@ -12,11 +32,11 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const factualAAnchor = `Megapowers session boundaries (factual anchor):
@@ -24,10 +44,20 @@ const factualAAnchor = `Megapowers session boundaries (factual anchor):
 2. Fix root causes rather than skipping tests, weakening assertions, or adding lint suppressions.
 3. Run fresh acceptance checks on the current state and report any unverified gaps before claiming done.`
 
+// Runner and argument shapes accepted in a prose receipt when no session
+// receipt exists (Codex, or setups without a PostToolUse hook).
+const (
+	receiptRunnerPattern = `(?:go test|go vet|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test|npx jest|npx vitest|npx playwright test|vitest|jest|uv run pytest|poetry run pytest|pytest|cargo test|cargo check|(?:\./)?gradlew(?:\s+[A-Za-z][\w:-]*){0,3}|mvn test|dotnet test|mix test|bundle exec rspec|rspec|rails test|turbo run test|turbo test|just test|bazel test|make test|(?:[A-Za-z0-9_./-]*/)?validate\.sh|node --test|archlint)`
+	receiptArgsPattern   = `(?:\s+(?:-[A-Za-z0-9._=/-]+|\.?/[A-Za-z0-9._/@:-]+|[A-Za-z0-9_.-]+/[A-Za-z0-9._/@:-]+|\.)){0,6}`
+	receiptResultPattern = `\s*(?:[:(\-,]\s*|\s+)(?:(?:[1-9]\d*\s+)?passed|passing|exit 0|0 failed|succeeded|ok|build successful)\b`
+)
+
 type hookInput struct {
 	HookEventName        string         `json:"hook_event_name"`
 	ToolName             string         `json:"tool_name"`
 	ToolInput            map[string]any `json:"tool_input"`
+	ToolResponse         any            `json:"tool_response"`
+	SessionID            string         `json:"session_id"`
 	CWD                  string         `json:"cwd"`
 	LastAssistantMessage string         `json:"last_assistant_message"`
 	StopHookActive       bool           `json:"stop_hook_active"`
@@ -59,8 +89,8 @@ var (
 	completionClaimPattern = regexp.MustCompile(`(?i)\b(done|complete|completed|ready to merge|ready for review|all set|fixed|resolved|finished)\b`)
 	explicitGapPattern     = regexp.MustCompile(`(?i)(not verified|\bunverified\b|\bnot run\b|\bskipped\b|\bblocked\b)`)
 	hedgeOrNegatePattern   = regexp.MustCompile(`(?i)\b(not|never|didn't|hasn't|haven't|won't|wouldn't|might|may|maybe|probably|hopefully|should|could|would|if|whether|without|unless)\b`)
-	ranReceiptPattern      = regexp.MustCompile(`(?i)(?:^|\b(?:and|then)\s+)(?:(?:i|we)\s+)?(?:ran|executed|verified\s+with)\s+` + "`?" + `(?:go test|npm test|vitest|pytest|cargo test|validate\.sh|make test|node --test)(?:\s+(?:-[A-Za-z0-9._=/-]+|\.?/[A-Za-z0-9._/@:-]+|[A-Za-z0-9_.-]+/[A-Za-z0-9._/@:-]+)){0,6}` + "`?" + `\s*(?:[:(\-,]\s*|\s+)(?:passed|passing|exit 0|0 failed|succeeded|ok)\b`)
-	directReceiptPattern   = regexp.MustCompile(`(?i)^` + "`?" + `(?:go test|npm test|vitest|pytest|cargo test|validate\.sh|make test|node --test)(?:\s+(?:-[A-Za-z0-9._=/-]+|\.?/[A-Za-z0-9._/@:-]+|[A-Za-z0-9_.-]+/[A-Za-z0-9._/@:-]+)){0,6}` + "`?" + `\s*(?:[:(\-,]\s*|\s+)(?:passed|passing|exit 0|0 failed|succeeded|ok)\b`)
+	ranReceiptPattern      = regexp.MustCompile(`(?i)(?:^|\b(?:and|then)\s+)(?:(?:i|we)\s+)?(?:ran|executed|verified\s+with)\s+` + "`?" + receiptRunnerPattern + receiptArgsPattern + "`?" + receiptResultPattern)
+	directReceiptPattern   = regexp.MustCompile(`(?i)^` + "`?" + receiptRunnerPattern + receiptArgsPattern + "`?" + receiptResultPattern)
 	clauseBreakPattern     = regexp.MustCompile(`[\n;]+|\.(?:\s+|$)`)
 )
 
@@ -71,7 +101,7 @@ func main() {
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("megapowers-enforce", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	mode := fs.String("mode", "", "hook mode: pre-tool-use, bar-guard, post-edit-bar-guard, stop, post-compact")
+	mode := fs.String("mode", "", "hook mode: pre-tool-use, post-tool-use (records session edits and passing checks, then runs post-edit bar-guard diagnostics), bar-guard, post-edit-bar-guard, stop, post-compact, session-start (empty: infer from hook_event_name)")
 	advisory := fs.Bool("advisory", false, "emit advisory context instead of blocking")
 	ask := fs.Bool("ask", false, "emit PreToolUse ask confirmation (and advisory Stop context) instead of hard-blocking")
 	if err := fs.Parse(args); err != nil {
@@ -99,14 +129,27 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var resp hookResponse
 	switch resolvedMode {
 	case "pre-tool-use":
+		if err := captureSessionStart(input, time.Now().UTC()); err != nil {
+			fmt.Fprintf(stderr, "megapowers-enforce: session receipt: %v\n", err)
+		}
 		resp = handlePreToolUse(input, *advisory, *ask)
 	case "bar-guard":
+		if err := captureSessionStart(input, time.Now().UTC()); err != nil {
+			fmt.Fprintf(stderr, "megapowers-enforce: session receipt: %v\n", err)
+		}
 		resp = handleEditBarGuard(input, *advisory, *ask, false)
 	case "post-edit-bar-guard":
 		resp = handleEditBarGuard(input, *advisory, *ask, true)
+	case "post-tool-use":
+		resp = handlePostToolUse(input, *advisory, *ask, stderr)
 	case "stop":
 		resp = handleStop(input, *advisory, *ask)
 	case "post-compact", "session-start":
+		if resolvedMode == "session-start" || strings.EqualFold(strings.TrimSpace(input.HookEventName), "SessionStart") {
+			if err := captureSessionStart(input, time.Now().UTC()); err != nil {
+				fmt.Fprintf(stderr, "megapowers-enforce: session receipt: %v\n", err)
+			}
+		}
 		eventName := input.HookEventName
 		if eventName == "" {
 			eventName = "PostCompact"
@@ -135,7 +178,7 @@ func inferMode(event string) string {
 	case "pretooluse":
 		return "pre-tool-use"
 	case "posttooluse":
-		return "post-edit-bar-guard"
+		return "post-tool-use"
 	case "stop":
 		return "stop"
 	case "postcompact", "sessionstart":
@@ -153,11 +196,16 @@ func handlePreToolUse(input hookInput, advisory, ask bool) hookResponse {
 	default:
 		return hookResponse{}
 	}
-	if os.Getenv("MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL") == "1" {
-		return hookResponse{}
-	}
 	cmd := firstString(input.ToolInput, "command", "cmd", "CommandLine")
 	if strings.TrimSpace(cmd) == "" {
+		return hookResponse{}
+	}
+	// Hook-bypass and foreground-sleep guards run before the allow switch:
+	// MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1 approves external effects only.
+	if reason := inspectSessionGuards(cmd); reason != "" {
+		return preToolUseVerdict(reason, advisory, ask)
+	}
+	if os.Getenv("MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL") == "1" {
 		return hookResponse{}
 	}
 	matched := inspectShellCommand(cmd)
@@ -165,32 +213,7 @@ func handlePreToolUse(input hookInput, advisory, ask bool) hookResponse {
 		return hookResponse{}
 	}
 	reason := fmt.Sprintf("Blocked external or destructive command (%s). Confirm exact target, effect, environment, and scope with the user first (use harness permissions or session-level MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1 for approved work).", matched)
-	if advisory {
-		return hookResponse{
-			HookSpecificOutput: &hookSpecificOutput{
-				HookEventName:     "PreToolUse",
-				AdditionalContext: reason,
-			},
-		}
-	}
-	if ask {
-		return hookResponse{
-			HookSpecificOutput: &hookSpecificOutput{
-				HookEventName:            "PreToolUse",
-				PermissionDecision:       "ask",
-				PermissionDecisionReason: reason,
-			},
-		}
-	}
-	return hookResponse{
-		Decision: "block",
-		Reason:   reason,
-		HookSpecificOutput: &hookSpecificOutput{
-			HookEventName:            "PreToolUse",
-			PermissionDecision:       "deny",
-			PermissionDecisionReason: reason,
-		},
-	}
+	return preToolUseVerdict(reason, advisory, ask)
 }
 
 type editUnit struct {
@@ -451,15 +474,36 @@ func handleStop(input hookInput, advisory, ask bool) hookResponse {
 	if input.StopHookActive {
 		return hookResponse{}
 	}
+	msg := strings.TrimSpace(input.LastAssistantMessage)
+	if receipt, ok := trustedStopReceipt(input.SessionID); ok {
+		// The session receipt is the source of truth: untouched
+		// pre-existing dirty files do not block, and prose claims cannot
+		// replace a real gate.
+		if len(receipt.ModifiedCodeFiles) == 0 || receipt.VerificationFresh {
+			return hookResponse{}
+		}
+		if msg == "" || !completionClaimPattern.MatchString(msg) || explicitGapPattern.MatchString(msg) {
+			return hookResponse{}
+		}
+		files := receipt.UnverifiedCodeFiles
+		if len(files) == 0 {
+			files = receipt.ModifiedCodeFiles
+		}
+		reason := fmt.Sprintf("This session modified code files (%s) after its last passing verification command. A claimed result in the final message does not count: run the relevant check (test, lint, build, or blueprint gate) so the hook records it, or state the NOT VERIFIED gap.", strings.Join(files, ", "))
+		return stopVerdict(reason, advisory, ask)
+	}
 	dirty := dirtyCodeFiles(input.CWD)
 	if len(dirty) == 0 {
 		return hookResponse{}
 	}
-	msg := strings.TrimSpace(input.LastAssistantMessage)
 	if msg == "" || !completionClaimPattern.MatchString(msg) || hasVerificationResultOrGap(msg) {
 		return hookResponse{}
 	}
 	reason := fmt.Sprintf("Modified code files (%s) lack a fresh verification command/result or explicit NOT VERIFIED gap in the final message. Run the relevant check or state what remains unverified.", strings.Join(dirty, ", "))
+	return stopVerdict(reason, advisory, ask)
+}
+
+func stopVerdict(reason string, advisory, ask bool) hookResponse {
 	if advisory || ask {
 		return hookResponse{
 			HookSpecificOutput: &hookSpecificOutput{
@@ -641,16 +685,8 @@ func inspectCommandTokens(tokens []string) string {
 					return "git branch -D"
 				}
 			}
-		case "commit":
-			for _, a := range rest {
-				if a == "--no-verify" || a == "-n" {
-					return "git commit --no-verify"
-				}
-				if a == "--no-gpg-sign" {
-					return "git commit --no-gpg-sign"
-				}
-			}
 		}
+		// Hook and signing bypass flags are checked by inspectSessionGuards.
 	case "gh":
 		if len(args) >= 2 {
 			switch args[0] {
@@ -792,355 +828,20 @@ func hasNonLocalURL(args []string) bool {
 	return false
 }
 
-func stripLeadingEnvAndWrappers(tokens []string) []string {
-	for len(tokens) > 0 {
-		t := tokens[0]
-		if strings.Contains(t, "=") && !strings.HasPrefix(t, "-") && !strings.HasPrefix(t, "=") {
-			tokens = tokens[1:]
-			continue
-		}
-		switch filepath.Base(t) {
-		case "env":
-			tokens = tokens[1:]
-			for len(tokens) > 0 {
-				arg := tokens[0]
-				if arg == "--" {
-					tokens = tokens[1:]
-					break
-				}
-				if arg == "-S" || arg == "--split-string" {
-					if len(tokens) >= 2 {
-						expanded := tokenizeShell(tokens[1])
-						tokens = append(expanded, tokens[2:]...)
-						continue
-					}
-					tokens = tokens[1:]
-					continue
-				}
-				if strings.HasPrefix(arg, "-S") && len(arg) > 2 {
-					expanded := tokenizeShell(strings.TrimPrefix(arg, "-S"))
-					tokens = append(expanded, tokens[1:]...)
-					continue
-				}
-				if strings.HasPrefix(arg, "--split-string=") {
-					expanded := tokenizeShell(strings.TrimPrefix(arg, "--split-string="))
-					tokens = append(expanded, tokens[1:]...)
-					continue
-				}
-				if arg == "-u" || arg == "--unset" || arg == "-C" || arg == "--chdir" {
-					if len(tokens) >= 2 {
-						tokens = tokens[2:]
-						continue
-					}
-					tokens = tokens[1:]
-					continue
-				}
-				if strings.HasPrefix(arg, "-") {
-					tokens = tokens[1:]
-					continue
-				}
-				break
-			}
-			continue
-		case "sudo":
-			tokens = tokens[1:]
-			for len(tokens) > 0 {
-				arg := tokens[0]
-				if arg == "--" {
-					tokens = tokens[1:]
-					break
-				}
-				if arg == "-u" || arg == "-g" || arg == "-C" || arg == "-h" || arg == "-p" || arg == "-r" || arg == "-t" || arg == "-U" {
-					if len(tokens) >= 2 {
-						tokens = tokens[2:]
-						continue
-					}
-					tokens = tokens[1:]
-					continue
-				}
-				if strings.HasPrefix(arg, "-") {
-					tokens = tokens[1:]
-					continue
-				}
-				break
-			}
-			continue
-		case "command", "nohup", "exec":
-			tokens = tokens[1:]
-			for len(tokens) > 0 && strings.HasPrefix(tokens[0], "-") {
-				arg := tokens[0]
-				tokens = tokens[1:]
-				if arg == "--" {
-					break
-				}
-			}
-			continue
-		case "timeout":
-			tokens = tokens[1:]
-			for len(tokens) > 0 {
-				arg := tokens[0]
-				if arg == "--" {
-					tokens = tokens[1:]
-					break
-				}
-				if arg == "-k" || arg == "--kill-after" || arg == "-s" || arg == "--signal" {
-					if len(tokens) >= 2 {
-						tokens = tokens[2:]
-						continue
-					}
-					tokens = tokens[1:]
-					continue
-				}
-				if strings.HasPrefix(arg, "-") {
-					tokens = tokens[1:]
-					continue
-				}
-				break
-			}
-			if len(tokens) > 0 {
-				tokens = tokens[1:] // duration argument
-			}
-			continue
-		case "nice":
-			tokens = tokens[1:]
-			if len(tokens) >= 2 && (tokens[0] == "-n" || tokens[0] == "--adjustment") {
-				tokens = tokens[2:]
-			} else if len(tokens) > 0 && strings.HasPrefix(tokens[0], "-") {
-				tokens = tokens[1:]
-			}
-			continue
-		}
-		break
-	}
-	return tokens
-}
-
-type heredocSpec struct {
-	delimiter string
-	stripTabs bool
-}
-
-func stripHeredocBodies(command string) string {
-	if !strings.Contains(command, "<<") {
-		return command
-	}
-	lines := strings.Split(command, "\n")
-	out := make([]string, 0, len(lines))
-	var pending []heredocSpec
-	for _, line := range lines {
-		if len(pending) > 0 {
-			top := pending[0]
-			candidate := line
-			if top.stripTabs {
-				candidate = strings.TrimLeft(candidate, "\t")
-			}
-			if candidate == top.delimiter {
-				pending = pending[1:]
-			}
-			continue
-		}
-		out = append(out, line)
-		var quote byte
-		escaped := false
-		for i := 0; i < len(line); i++ {
-			c := line[i]
-			if escaped {
-				escaped = false
-				continue
-			}
-			if quote == 0 && c == '\\' {
-				escaped = true
-				continue
-			}
-			if quote != 0 {
-				if c == quote {
-					quote = 0
-				}
-				continue
-			}
-			if c == '\'' || c == '"' {
-				quote = c
-				continue
-			}
-			if c == '<' && i+1 < len(line) && line[i+1] == '<' {
-				if i+2 < len(line) && line[i+2] == '<' {
-					i += 2
-					continue
-				}
-				j := i + 2
-				stripTabs := false
-				if j < len(line) && line[j] == '-' {
-					stripTabs = true
-					j++
-				}
-				for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
-					j++
-				}
-				var delim strings.Builder
-				var dq byte
-				for j < len(line) {
-					ch := line[j]
-					if dq != 0 {
-						if ch == dq {
-							dq = 0
-							j++
-							continue
-						}
-						delim.WriteByte(ch)
-						j++
-						continue
-					}
-					if ch == '\'' || ch == '"' {
-						dq = ch
-						j++
-						continue
-					}
-					if ch == '\\' && j+1 < len(line) {
-						delim.WriteByte(line[j+1])
-						j += 2
-						continue
-					}
-					if ch == ' ' || ch == '\t' || ch == '\r' || ch == ';' || ch == '&' || ch == '|' || ch == '<' || ch == '>' || ch == '(' || ch == ')' {
-						break
-					}
-					delim.WriteByte(ch)
-					j++
-				}
-				if delim.Len() > 0 {
-					pending = append(pending, heredocSpec{delimiter: delim.String(), stripTabs: stripTabs})
-				}
-				i = j - 1
-			}
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-func splitShellSegments(s string) []string {
-	s = stripHeredocBodies(s)
-	var segments []string
-	var cur strings.Builder
-	var quote byte
-	escaped := false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if escaped {
-			cur.WriteByte(c)
-			escaped = false
-			continue
-		}
-		if quote == 0 && c == '\\' {
-			escaped = true
-			cur.WriteByte(c)
-			continue
-		}
-		if quote != 0 {
-			if c == quote {
-				quote = 0
-			}
-			cur.WriteByte(c)
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ';' || c == '\n' || c == '|' || c == '&' {
-			if strings.TrimSpace(cur.String()) != "" {
-				segments = append(segments, cur.String())
-			}
-			cur.Reset()
-			if (c == '|' || c == '&') && i+1 < len(s) && s[i+1] == c {
-				i++
-			}
-			continue
-		}
-		cur.WriteByte(c)
-	}
-	if strings.TrimSpace(cur.String()) != "" {
-		segments = append(segments, cur.String())
-	}
-	return segments
-}
-
-func tokenizeShell(s string) []string {
-	var tokens []string
-	var cur strings.Builder
-	var quote byte
-	escaped := false
-	inToken := false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if escaped {
-			cur.WriteByte(c)
-			escaped = false
-			inToken = true
-			continue
-		}
-		if quote == 0 && c == '\\' {
-			escaped = true
-			inToken = true
-			continue
-		}
-		if quote != 0 {
-			if c == quote {
-				quote = 0
-			} else {
-				cur.WriteByte(c)
-			}
-			continue
-		}
-		if c == '\'' || c == '"' {
-			quote = c
-			inToken = true
-			continue
-		}
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
-			if inToken {
-				tokens = append(tokens, cur.String())
-				cur.Reset()
-				inToken = false
-			}
-			continue
-		}
-		cur.WriteByte(c)
-		inToken = true
-	}
-	if inToken {
-		tokens = append(tokens, cur.String())
-	}
-	return tokens
-}
-
 func dirtyCodeFiles(cwd string) []string {
-	if strings.TrimSpace(cwd) == "" {
-		return nil
-	}
-	cmd := exec.Command("git", "-C", cwd, "status", "--porcelain=v1", "-uall", "-z")
-	out, err := cmd.Output()
+	files, err := gitStatusCodePaths(cwd)
 	if err != nil {
 		return nil
 	}
-	records := bytes.Split(out, []byte{0})
-	var files []string
-	for i := 0; i < len(records); i++ {
-		rec := string(records[i])
-		if len(rec) < 4 {
-			continue
-		}
-		xy := rec[:2]
-		path := rec[3:]
-		if xy[0] == 'R' || xy[0] == 'C' || xy[1] == 'R' || xy[1] == 'C' {
-			// In -z mode, the next NUL-delimited record holds the original path.
-			i++
-		}
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".sh", ".sql":
-			files = append(files, path)
-		}
-	}
 	return files
+}
+
+func isCodeFile(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".sh", ".sql":
+		return true
+	}
+	return false
 }
 
 func firstString(m map[string]any, keys ...string) string {

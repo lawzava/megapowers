@@ -14,9 +14,30 @@ boundary.
 | Component | Target harness | Guardrails |
 |---|---|---|
 | `cmd/megapowers-enforce/` | Claude Code & Codex CLI | `PreToolUse` (`Bash`: best-effort check for external/destructive shell mutations including `sh -c`/`bash -c`/`timeout`/`nohup` wrappers; `Edit\|Write\|MultiEdit`: pre-write `bar-guard` check across `new_string`, `content`, `patchText`, and `MultiEdit` `edits[]` for skipped tests, suppressions, and empty error handlers), `Stop` (checks NUL-delimited `git status --porcelain=v1 -uall -z` for dirty or newly created code files and requires a concrete check command/result or explicit `NOT VERIFIED` gap, with `stop_hook_active` loop guard), `PostCompact` / `SessionStart` (injects a 3-line factual session boundary anchor). |
-| `claude/hooks.json` | Claude Code | Ready-to-merge hook entries wiring `PreToolUse` (`Bash` and `Edit\|Write\|MultiEdit`), `Stop`, and `PostCompact` to `megapowers-enforce`. |
-| `codex/hooks.json` | Codex CLI | Ready-to-merge `hooks.json` entries wiring `PreToolUse`, `Stop`, and `SessionStart` to `megapowers-enforce`. |
+| `claude/hooks.json` | Claude Code | Ready-to-merge hook entries wiring `PreToolUse` (`Bash` and `Edit\|Write\|MultiEdit`, `--ask`), `PostToolUse` (`Edit\|Write\|MultiEdit\|NotebookEdit\|Bash`, `--mode post-tool-use --ask`, records session receipts), `Stop` (`--ask`), and `PostCompact` to `megapowers-enforce`. Every entry sets `timeout: 5`. |
+| `codex/hooks.json` | Codex CLI | Ready-to-merge `hooks.json` entries wiring `PreToolUse` (default blocking), `Stop` (`--advisory`), and `SessionStart` to `megapowers-enforce`. Every entry sets `timeout: 5`. |
 | `opencode/megapowers-enforce.mjs` | OpenCode V2 (and V1 `server` / `./v1` compat) | Zero-dependency ESM plugin (`id: "megapowers.enforce"`, `setup(ctx)`) classifying `tool.execute.before` payloads and caching verdicts, enforcing shell external/destructive guards and edit `bar-guard` via `permission.evaluate` (`mode: "ask"` default, `"block"`, or `"advisory"`), and appending the 3-line anchor in `session.compaction`. |
+| `fixtures/enforce-parity.jsonl` | Go and OpenCode tests | Shared golden corpus: one declarative case per line (`id`, `kind` of `shell`/`edit`/`stop`, `input`, `options`, `expected`). `cmd/megapowers-enforce/parity_test.go` and `opencode/parity.test.mjs` both run every case, so the two runtimes must agree. |
+
+### Session guards and receipts
+
+- **Hook and signing bypass:** `--no-verify`, `--no-gpg-sign`, `git commit -n`
+  (also bundled, as in `-anm`), `HUSKY=0`, `LEFTHOOK=0`, `HUSKY_SKIP_HOOKS=1`,
+  and `git -c core.hooksPath=...` are blocked. Option values such as
+  `git commit -m -n` and quoted text such as `echo "--no-verify"` are not.
+- **Foreground sleep:** a foreground `sleep N` with `N > 0` (also behind
+  `timeout`, `bash -c`, or before `&&`) is blocked. `sleep 0`, `sleep 5 &`, and
+  sleeps inside loop bodies are allowed.
+- Both guards run before `MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1`: that switch
+  approves external effects only, never bypasses or foreground waits.
+- **Session receipts:** `--mode post-tool-use` records, per session, which code
+  files the session edited and whether a passing verification command ran
+  after the last edit. When a receipt exists, `Stop` trusts it instead of the
+  final message: prose such as `make test: passed` cannot replace a recorded
+  gate. Only an explicit `NOT VERIFIED` gap releases a stale receipt. Without
+  a receipt (Codex), `Stop` falls back to `git status` plus a concrete prose
+  receipt such as `pnpm test: passed`, `bun test: 12 passed`, or
+  `./gradlew test: BUILD SUCCESSFUL`.
 
 Pass `--ask` to `megapowers-enforce` to escalate `PreToolUse` matches to interactive
 confirmation (`permissionDecision: "ask"`, supported by Claude Code) and emit advisory
@@ -80,7 +101,7 @@ Supported `options` keys (invalid values throw a `TypeError` during `setup`):
 
 ```bash
 go test -v ./extras/enforcement/...
-node --test extras/enforcement/opencode/megapowers-enforce.test.mjs
+node --test extras/enforcement/opencode/*.test.mjs
 ```
 
 ## Uninstall

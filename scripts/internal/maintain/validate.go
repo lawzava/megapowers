@@ -170,12 +170,13 @@ func runValidate(ctx context.Context, root string, args []string, stdout, stderr
 	} else {
 		fail++
 	}
-	nodeTestPath := filepath.Join(root, "extras/enforcement/opencode/megapowers-enforce.test.mjs")
-	if _, err := os.Stat(nodeTestPath); err != nil {
-		fmt.Fprintf(stderr, "  FAIL OpenCode enforcement plugin tests (missing %s)\n", nodeTestPath)
+	nodeTests, err := OpenCodeTestFiles(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "  FAIL OpenCode enforcement plugin tests (%v)\n", err)
 		fail++
 	} else if executable("node") {
-		run(validation{"OpenCode enforcement plugin tests", 30 * time.Second, []string{"node", "--test", "extras/enforcement/opencode/megapowers-enforce.test.mjs"}})
+		args := append([]string{"node", "--test"}, nodeTests...)
+		run(validation{"OpenCode enforcement plugin tests", 30 * time.Second, args})
 	} else {
 		fmt.Fprintln(stderr, "SKIPPED: OpenCode enforcement plugin tests (node not installed)")
 	}
@@ -191,6 +192,29 @@ func runValidate(ctx context.Context, root string, args []string, stdout, stderr
 		return 1
 	}
 	return 0
+}
+
+// OpenCodeTestFiles returns sorted repo-relative paths for all OpenCode
+// enforcement Node test suites under extras/enforcement/opencode/*.test.mjs.
+func OpenCodeTestFiles(root string) ([]string, error) {
+	pattern := filepath.Join(root, "extras", "enforcement", "opencode", "*.test.mjs")
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("no test files matching %s", pattern)
+	}
+	relPaths := make([]string, 0, len(matches))
+	for _, m := range matches {
+		rel, err := filepath.Rel(root, m)
+		if err != nil {
+			return nil, err
+		}
+		relPaths = append(relPaths, filepath.ToSlash(rel))
+	}
+	sort.Strings(relPaths)
+	return relPaths, nil
 }
 
 func checkCatalogBudgets(root string) (int, error) {

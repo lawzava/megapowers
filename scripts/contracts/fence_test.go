@@ -227,12 +227,16 @@ func TestFenceCheckoutAndLeakContract(t *testing.T) {
 	if _, err := os.Stat(injected); !os.IsNotExist(err) {
 		t.Fatalf("tampered baseline caused output write: %v", err)
 	}
-	// Unsupported index/repository shapes fail closed rather than claiming scope.
+	// An index-only gitlink is one changed path, not an unsupported shape.
 	git(worker, "update-index", "--add", "--cacheinfo", "160000,"+base+",submodule")
-	if out, code := check(worker, "*"); code != 125 || !strings.Contains(out, "submodules are unsupported") {
-		t.Fatalf("submodule: %d: %s", code, out)
+	if out, code := check(worker, "src/"); code != 3 || !strings.Contains(out, `"submodule"`) {
+		t.Fatalf("staged gitlink outside fence: %d: %s", code, out)
+	}
+	if out, code := check(worker, "*"); code != 0 {
+		t.Fatalf("staged gitlink inside fence: %d: %s", code, out)
 	}
 	git(worker, "update-index", "--force-remove", "submodule")
+	// Unsupported index/repository shapes fail closed rather than claiming scope.
 	git(worker, "config", "core.sparseCheckout", "true")
 	if out, code := check(worker, "*"); code != 125 || !strings.Contains(out, "sparse checkouts are unsupported") {
 		t.Fatalf("sparse checkout: %d: %s", code, out)
@@ -249,4 +253,217 @@ func TestFenceCheckoutAndLeakContract(t *testing.T) {
 	if out, code := check(worker, "*"); code != 125 || !strings.Contains(out, "unmerged") {
 		t.Fatalf("unmerged index: %d: %s", code, out)
 	}
+}
+
+func TestFenceSubmoduleContract(t *testing.T) {
+	root, tmp := repoRoot(t), t.TempDir()
+	tool := filepath.Join(tmp, "fence-check")
+	if out, code := run(t, root, nil, "go", "build", "-o", tool, "./extras/scripts/orchestrating/fence-check/fence.go"); code != 0 {
+		t.Fatalf("build fence-check (%d): %s", code, out)
+	}
+	env := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid"}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, code := run(t, dir, env, "git", args...)
+		if code != 0 {
+			t.Fatalf("git %v (%d): %s", args, code, out)
+		}
+		return strings.TrimSpace(out)
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upstream, repo := filepath.Join(tmp, "upstream"), filepath.Join(tmp, "lead")
+	for _, dir := range []string{upstream, repo} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		git(dir, "init", "-q", "-b", "main")
+	}
+	write(filepath.Join(upstream, "lib.go"), "package lib\n")
+	git(upstream, "add", ".")
+	git(upstream, "commit", "-qm", "lib")
+	write(filepath.Join(repo, "src/a.go"), "base\n")
+	git(repo, "add", ".")
+	git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream, "vendor/lib")
+	git(repo, "commit", "-qm", "base with submodule")
+	base := git(repo, "rev-parse", "HEAD")
+	sub := filepath.Join(repo, "vendor/lib")
+	pinned := git(sub, "rev-parse", "HEAD")
+	check := func(fences ...string) (string, int) {
+		t.Helper()
+		args := []string{"check", "--repo", repo, "--base", base, "--head", repo}
+		for _, f := range fences {
+			args = append(args, "--fence", f)
+		}
+		return run(t, repo, env, tool, args...)
+	}
+	// An untouched submodule is allowed even outside the fence.
+	write(filepath.Join(repo, "src/a.go"), "worker edit\n")
+	if out, code := check("src/"); code != 0 {
+		t.Fatalf("untouched submodule: %d: %s", code, out)
+	}
+	// A moved gitlink is a change at the submodule path.
+	write(filepath.Join(sub, "lib.go"), "package lib // v2\n")
+	git(sub, "commit", "-qam", "v2")
+	if out, code := check("src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) || strings.Contains(out, `"vendor/lib/lib.go"`) {
+		t.Fatalf("moved gitlink outside fence: %d: %s", code, out)
+	}
+	if out, code := check("src/", "vendor/lib"); code != 0 {
+		t.Fatalf("moved gitlink inside fence: %d: %s", code, out)
+	}
+	git(repo, "add", "vendor/lib")
+	git(repo, "commit", "-qm", "bump lib")
+	if out, code := run(t, repo, env, tool, "check", "--repo", repo, "--base", base, "--head", git(repo, "rev-parse", "HEAD"), "--fence", "src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("committed gitlink outside fence: %d: %s", code, out)
+	}
+	git(repo, "reset", "-q", "--soft", base)
+	git(repo, "reset", "-q", "--", "vendor/lib")
+	git(sub, "checkout", "-q", pinned)
+	if out, code := check("src/"); code != 0 {
+		t.Fatalf("restored submodule: %d: %s", code, out)
+	}
+	// Edits inside a checked-out submodule count at the submodule path.
+	write(filepath.Join(sub, "lib.go"), "package lib // dirty\n")
+	if out, code := check("src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("dirty submodule outside fence: %d: %s", code, out)
+	}
+	if out, code := check("src/", "vendor/*"); code != 0 {
+		t.Fatalf("dirty submodule inside fence: %d: %s", code, out)
+	}
+	git(sub, "checkout", "-q", "--", "lib.go")
+	write(filepath.Join(sub, "untracked.go"), "package lib\n")
+	if out, code := check("src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("untracked file in submodule: %d: %s", code, out)
+	}
+	// A submodule dirty before snapshot is not lead drift; new drift inside it is.
+	snapshot := filepath.Join(tmp, "lead-before.json")
+	if out, code := run(t, repo, env, tool, "snapshot", "--repo", repo, "--out", snapshot); code != 0 {
+		t.Fatalf("snapshot: %d: %s", code, out)
+	}
+	if out, code := run(t, repo, env, tool, "leak", "--repo", repo, "--since", snapshot); code != 0 {
+		t.Fatalf("pre-existing dirty submodule: %d: %s", code, out)
+	}
+	// Additional tracked edit inside an already-dirty submodule must be caught as drift.
+	write(filepath.Join(sub, "lib.go"), "package lib // additional edit\n")
+	if out, code := run(t, repo, env, tool, "leak", "--repo", repo, "--since", snapshot); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("additional tracked edit in already-dirty submodule: %d: %s", code, out)
+	}
+	git(sub, "checkout", "-q", "--", "lib.go")
+	// Additional untracked file inside an already-dirty submodule must be caught as drift.
+	write(filepath.Join(sub, "extra.go"), "package lib // extra\n")
+	if out, code := run(t, repo, env, tool, "leak", "--repo", repo, "--since", snapshot); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("additional untracked file in already-dirty submodule: %d: %s", code, out)
+	}
+	if err := os.Remove(filepath.Join(sub, "extra.go")); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := run(t, repo, env, tool, "leak", "--repo", repo, "--since", snapshot); code != 0 {
+		t.Fatalf("restored already-dirty submodule: %d: %s", code, out)
+	}
+	if err := os.Remove(filepath.Join(sub, "untracked.go")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot2 := filepath.Join(tmp, "lead-clean.json")
+	if out, code := run(t, repo, env, tool, "snapshot", "--repo", repo, "--out", snapshot2); code != 0 {
+		t.Fatalf("snapshot clean: %d: %s", code, out)
+	}
+	write(filepath.Join(sub, "lib.go"), "package lib // leaked\n")
+	if out, code := run(t, repo, env, tool, "leak", "--repo", repo, "--since", snapshot2); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+		t.Fatalf("new submodule drift: %d: %s", code, out)
+	}
+
+	t.Run("nested submodule", func(t *testing.T) {
+		nestedUpstream := filepath.Join(tmp, "nested-upstream")
+		midUpstream := filepath.Join(tmp, "mid-upstream")
+		parentRepo := filepath.Join(tmp, "nested-lead")
+		for _, dir := range []string{nestedUpstream, midUpstream, parentRepo} {
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			git(dir, "init", "-q", "-b", "main")
+		}
+		write(filepath.Join(nestedUpstream, "nested.go"), "package nested\n")
+		git(nestedUpstream, "add", ".")
+		git(nestedUpstream, "commit", "-qm", "nested base")
+
+		write(filepath.Join(midUpstream, "lib.go"), "package lib\n")
+		git(midUpstream, "add", ".")
+		git(midUpstream, "-c", "protocol.file.allow=always", "submodule", "add", "-q", nestedUpstream, "nested")
+		git(midUpstream, "commit", "-qm", "lib with nested submodule")
+
+		write(filepath.Join(parentRepo, "src/a.go"), "base\n")
+		git(parentRepo, "add", ".")
+		git(parentRepo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", midUpstream, "vendor/lib")
+		git(parentRepo, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive", "-q")
+		git(parentRepo, "commit", "-qm", "parent with nested submodule")
+		nestedBase := git(parentRepo, "rev-parse", "HEAD")
+		nestedDir := filepath.Join(parentRepo, "vendor/lib/nested")
+
+		checkNested := func(fences ...string) (string, int) {
+			t.Helper()
+			args := []string{"check", "--repo", parentRepo, "--base", nestedBase, "--head", parentRepo}
+			for _, f := range fences {
+				args = append(args, "--fence", f)
+			}
+			return run(t, parentRepo, env, tool, args...)
+		}
+
+		// Untouched nested submodule passes both snapshot/leak and check.
+		snapClean := filepath.Join(tmp, "nested-clean.json")
+		if out, code := run(t, parentRepo, env, tool, "snapshot", "--repo", parentRepo, "--out", snapClean); code != 0 {
+			t.Fatalf("nested snapshot clean: %d: %s", code, out)
+		}
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapClean); code != 0 {
+			t.Fatalf("untouched nested submodule leak: %d: %s", code, out)
+		}
+		if out, code := checkNested("src/"); code != 0 {
+			t.Fatalf("untouched nested submodule check: %d: %s", code, out)
+		}
+
+		// Tracked edit inside nested submodule is caught by both check and leak, naming enclosing vendor/lib.
+		write(filepath.Join(nestedDir, "nested.go"), "package nested // edited\n")
+		if out, code := checkNested("src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+			t.Fatalf("tracked edit in nested submodule check: %d: %s", code, out)
+		}
+		if out, code := checkNested("src/", "vendor/lib"); code != 0 {
+			t.Fatalf("tracked edit in nested submodule inside fence: %d: %s", code, out)
+		}
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapClean); code != 3 || !strings.Contains(out, `"vendor/lib"`) || strings.Contains(out, `"vendor/lib/nested"`) {
+			t.Fatalf("tracked edit in nested submodule leak: %d: %s", code, out)
+		}
+		git(nestedDir, "checkout", "-q", "--", "nested.go")
+
+		// Untracked file inside nested submodule is caught by both check and leak, naming enclosing vendor/lib.
+		write(filepath.Join(nestedDir, "untracked.go"), "package nested // untracked\n")
+		if out, code := checkNested("src/"); code != 3 || !strings.Contains(out, `"vendor/lib"`) {
+			t.Fatalf("untracked file in nested submodule check: %d: %s", code, out)
+		}
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapClean); code != 3 || !strings.Contains(out, `"vendor/lib"`) || strings.Contains(out, `"vendor/lib/nested"`) {
+			t.Fatalf("untracked file in nested submodule leak: %d: %s", code, out)
+		}
+
+		// Snapshot while nested submodule is ALREADY dirty: untouched leak exits 0, additional edit exits 3 naming vendor/lib.
+		snapDirty := filepath.Join(tmp, "nested-dirty.json")
+		if out, code := run(t, parentRepo, env, tool, "snapshot", "--repo", parentRepo, "--out", snapDirty); code != 0 {
+			t.Fatalf("nested snapshot dirty: %d: %s", code, out)
+		}
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapDirty); code != 0 {
+			t.Fatalf("pre-existing dirty nested submodule leak: %d: %s", code, out)
+		}
+		write(filepath.Join(nestedDir, "nested.go"), "package nested // additional edit\n")
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapDirty); code != 3 || !strings.Contains(out, `"vendor/lib"`) || strings.Contains(out, `"vendor/lib/nested"`) {
+			t.Fatalf("additional edit in already-dirty nested submodule leak: %d: %s", code, out)
+		}
+		git(nestedDir, "checkout", "-q", "--", "nested.go")
+		if out, code := run(t, parentRepo, env, tool, "leak", "--repo", parentRepo, "--since", snapDirty); code != 0 {
+			t.Fatalf("restored already-dirty nested submodule leak: %d: %s", code, out)
+		}
+	})
 }

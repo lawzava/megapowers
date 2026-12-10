@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode pre-tool-use"
+            "command": "megapowers-enforce --mode pre-tool-use",
+            "timeout": 5
           }
         ]
       }
@@ -16,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode stop"
+            "command": "megapowers-enforce --mode stop --advisory",
+            "timeout": 5
           }
         ]
       }
@@ -26,7 +28,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "megapowers-enforce --mode session-start"
+            "command": "megapowers-enforce --mode session-start",
+            "timeout": 5
           }
         ]
       }

@@ -4,7 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
 	"testing"
+
+	"github.com/lawzava/megapowers/scripts/internal/maintain"
 )
 
 func TestEnforcementCompanionsStayOutsideShippedPlugin(t *testing.T) {
@@ -48,5 +53,44 @@ func TestEnforcementCompanionsStayOutsideShippedPlugin(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "plugins/megapowers/enforcement")); !os.IsNotExist(err) {
 		t.Error("enforcement companion must never live inside plugins/megapowers/")
+	}
+}
+
+func TestEnforcementValidateRunsAllOpenCodeNodeSuites(t *testing.T) {
+	root := repoRoot(t)
+	src := read(t, root, "scripts/internal/maintain/validate.go")
+	if strings.Contains(src, `"extras/enforcement/opencode/megapowers-enforce.test.mjs"`) {
+		t.Error("validate.go must not hardcode only megapowers-enforce.test.mjs; it must discover all extras/enforcement/opencode/*.test.mjs suites")
+	}
+	if !strings.Contains(src, "OpenCodeTestFiles(") {
+		t.Error("validate.go must use OpenCodeTestFiles to discover OpenCode Node test suites")
+	}
+
+	got, err := maintain.OpenCodeTestFiles(root)
+	if err != nil {
+		t.Fatalf("OpenCodeTestFiles(%q) failed: %v", root, err)
+	}
+	matches, err := filepath.Glob(filepath.Join(root, "extras", "enforcement", "opencode", "*.test.mjs"))
+	if err != nil {
+		t.Fatalf("glob OpenCode tests: %v", err)
+	}
+	var want []string
+	for _, m := range matches {
+		rel, err := filepath.Rel(root, m)
+		if err != nil {
+			t.Fatalf("rel %q: %v", m, err)
+		}
+		want = append(want, filepath.ToSlash(rel))
+	}
+	sort.Strings(want)
+	if len(want) < 2 {
+		t.Fatalf("expected multiple OpenCode test files, got %v", want)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("OpenCodeTestFiles(root) = %v, want %v", got, want)
+	}
+
+	if _, err := maintain.OpenCodeTestFiles(t.TempDir()); err == nil {
+		t.Error("OpenCodeTestFiles on directory with no *.test.mjs must return an error")
 	}
 }

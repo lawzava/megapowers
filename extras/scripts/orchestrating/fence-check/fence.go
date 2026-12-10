@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -30,7 +31,10 @@ check time. An ambiguous --head directory/ref needs an absolute path or tree ID.
 snapshot saves HEAD, index and worktree trees to a new private file outside the
 checkout. leak reports all path changes since that baseline, not their author.
 Ignored untracked files, empty directories and Git metadata are not checked.
-Sparse checkouts, unmerged indexes and submodules are unsupported (fail closed).
+A submodule is one path: it changes when its gitlink commit is added, removed or
+updated, or when its checked-out worktree has edits or untracked files. Fence it
+by its exact path or a pattern such as vendor/*. Untouched submodules pass.
+Sparse checkouts and unmerged indexes are unsupported (fail closed).
 No real index, branch or worktree is changed. Snapshot trees write local Git
 objects and may run configured Git clean filters; use only a trusted repository.
 Exit codes: 0 pass, 3 violations, 125 usage or tool error. With go run a nonzero
@@ -42,12 +46,22 @@ type patterns []string
 func (p *patterns) String() string     { return strings.Join(*p, ", ") }
 func (p *patterns) Set(s string) error { *p = append(*p, s); return nil }
 
+type submoduleState struct {
+	Head     string `json:"head"`
+	Index    string `json:"index"`
+	Worktree string `json:"worktree"`
+}
+
 type baseline struct {
 	Version  int    `json:"version"`
 	Repo     string `json:"repo"`
 	Head     string `json:"head"`
 	Index    string `json:"index"`
 	Worktree string `json:"worktree"`
+	// DirtySubmodules are checked-out submodules with edits inside them.
+	DirtySubmodules []string `json:"dirty_submodules,omitempty"`
+	// Submodules records each checked-out submodule's own HEAD, index and worktree trees.
+	Submodules map[string]submoduleState `json:"submodules,omitempty"`
 }
 
 var objectID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -136,6 +150,7 @@ func execute(args []string) (int, error) {
 			if err != nil {
 				return 125, err
 			}
+			paths = union(paths, state.DirtySubmodules, nil)
 			return report("outside fence", outside(paths, matchers)), nil
 		}
 		h, err := tree(root, head)
@@ -197,6 +212,11 @@ func execute(args []string) (int, error) {
 		if before.Version != 1 || before.Repo != root || !objectID.MatchString(before.Head) || !objectID.MatchString(before.Index) || !objectID.MatchString(before.Worktree) {
 			return 125, errors.New("invalid baseline or wrong checkout")
 		}
+		for _, sub := range before.Submodules {
+			if !objectID.MatchString(sub.Head) || !objectID.MatchString(sub.Index) || !objectID.MatchString(sub.Worktree) {
+				return 125, errors.New("invalid baseline or wrong checkout")
+			}
+		}
 		after, err := capture(root)
 		if err != nil {
 			return 125, err
@@ -205,7 +225,7 @@ func execute(args []string) (int, error) {
 		if err != nil {
 			return 125, err
 		}
-		return report("lead drift", paths), nil
+		return report("lead drift", union(paths, submoduleDrift(before.Submodules, after.Submodules), nil)), nil
 	}
 	panic("unreachable")
 }
@@ -249,65 +269,247 @@ func tree(repo, rev string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// capture uses disposable indexes for write-tree and add; even Git's cache-tree
-// extension updates must not touch the user's real index.
-func capture(repo string) (baseline, error) {
-	s := baseline{Version: 1, Repo: repo}
-	var err error
-	if s.Head, err = tree(repo, "HEAD"); err != nil {
-		return s, err
+// snapshotTrees uses disposable indexes for write-tree and add; even Git's
+// cache-tree extension updates must not touch the user's real index.
+func snapshotTrees(repo string) (head, indexTree, worktree string, err error) {
+	if head, err = tree(repo, "HEAD"); err != nil {
+		return "", "", "", err
 	}
 	if sparse, _ := git(repo, "", "config", "--bool", "core.sparseCheckout"); strings.TrimSpace(sparse) == "true" {
-		return s, errors.New("sparse checkouts are unsupported")
-	}
-	entries, err := git(repo, "", "ls-files", "--stage", "-z")
-	if err != nil {
-		return s, err
-	}
-	for _, entry := range strings.Split(entries, "\x00") {
-		if strings.HasPrefix(entry, "160000 ") {
-			return s, errors.New("submodules are unsupported; check each repository separately")
-		}
+		return "", "", "", errors.New("sparse checkouts are unsupported")
 	}
 	dir, err := os.MkdirTemp("", "megapowers-fence-*")
 	if err != nil {
-		return s, err
+		return "", "", "", err
 	}
 	defer os.RemoveAll(dir)
 	index := filepath.Join(dir, "index")
 	indexPath, err := git(repo, "", "rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
-		return s, err
+		return "", "", "", err
 	}
 	data, err := os.ReadFile(strings.TrimSpace(indexPath))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return s, err
+		return "", "", "", err
 	}
 	if err == nil {
 		if err := os.WriteFile(index, data, 0600); err != nil {
-			return s, err
+			return "", "", "", err
 		}
 	} else if _, err := git(repo, index, "read-tree", "--empty"); err != nil {
-		return s, err
-	}
-	if out, err := git(repo, index, "write-tree"); err != nil {
-		return s, err
-	} else {
-		s.Index = strings.TrimSpace(out)
-	}
-	// Remove skip-worktree and assume-unchanged state by starting a new index.
-	if err := os.Remove(index); err != nil {
-		return s, err
-	}
-	if _, err := git(repo, index, "read-tree", s.Head); err != nil {
-		return s, err
-	}
-	if _, err := git(repo, index, "add", "--all", "--", "."); err != nil {
-		return s, err
+		return "", "", "", err
 	}
 	out, err := git(repo, index, "write-tree")
-	s.Worktree = strings.TrimSpace(out)
+	if err != nil {
+		return "", "", "", err
+	}
+	indexTree = strings.TrimSpace(out)
+	// Remove skip-worktree and assume-unchanged state by starting a new index.
+	if err := os.Remove(index); err != nil {
+		return "", "", "", err
+	}
+	if _, err := git(repo, index, "read-tree", head); err != nil {
+		return "", "", "", err
+	}
+	if _, err := git(repo, index, "add", "--all", "--", "."); err != nil {
+		return "", "", "", err
+	}
+	out, err = git(repo, index, "write-tree")
+	if err != nil {
+		return "", "", "", err
+	}
+	return head, indexTree, strings.TrimSpace(out), nil
+}
+
+// capture snapshots the repository and every checked-out submodule without
+// touching any real index.
+func capture(repo string) (baseline, error) {
+	s := baseline{Version: 1, Repo: repo}
+	var err error
+	if s.Head, s.Index, s.Worktree, err = snapshotTrees(repo); err != nil {
+		return s, err
+	}
+	if s.DirtySubmodules, err = dirtySubmodules(repo); err != nil {
+		return s, err
+	}
+	s.Submodules, err = captureSubmodules(repo, s.Head, s.Index, s.Worktree)
 	return s, err
+}
+
+const maxSubmoduleDepth = 16
+
+// captureSubmodules discovers gitlink paths across the captured trees and
+// recursively snapshots each checked-out submodule's own HEAD, index and
+// worktree trees.
+func captureSubmodules(repo, head, indexTree, worktree string) (map[string]submoduleState, error) {
+	subs := map[string]submoduleState{}
+	visited := map[string]bool{}
+	if realRepo, err := filepath.EvalSymlinks(repo); err == nil {
+		visited[realRepo] = true
+	} else {
+		visited[repo] = true
+	}
+	if err := captureSubmodulesRecursive(repo, "", head, indexTree, worktree, 0, visited, subs); err != nil {
+		return nil, err
+	}
+	if len(subs) == 0 {
+		return nil, nil
+	}
+	return subs, nil
+}
+
+func captureSubmodulesRecursive(repo, prefix, head, indexTree, worktree string, depth int, visited map[string]bool, subs map[string]submoduleState) error {
+	if depth >= maxSubmoduleDepth {
+		return fmt.Errorf("submodule nesting depth exceeds %d at %s", maxSubmoduleDepth, prefix)
+	}
+	seenTrees := map[string]bool{}
+	subPaths := map[string]bool{}
+	for _, t := range []string{head, indexTree, worktree} {
+		if seenTrees[t] {
+			continue
+		}
+		seenTrees[t] = true
+		out, err := git(repo, "", "ls-tree", "-r", "-z", t)
+		if err != nil {
+			return err
+		}
+		for _, entry := range strings.Split(out, "\x00") {
+			if !strings.HasPrefix(entry, "160000 ") {
+				continue
+			}
+			if _, p, ok := strings.Cut(entry, "\t"); ok && p != "" {
+				subPaths[p] = true
+			}
+		}
+	}
+	if len(subPaths) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(subPaths))
+	for p := range subPaths {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		subDir := filepath.Join(repo, filepath.FromSlash(p))
+		if _, err := os.Stat(filepath.Join(subDir, ".git")); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return err
+		}
+		realSub, err := filepath.EvalSymlinks(subDir)
+		if err != nil {
+			return err
+		}
+		if visited[realSub] {
+			continue
+		}
+		visited[realSub] = true
+		fullPath := p
+		if prefix != "" {
+			fullPath = prefix + "/" + p
+		}
+		h, idx, wt, err := snapshotTrees(subDir)
+		if err != nil {
+			delete(visited, realSub)
+			return fmt.Errorf("submodule %s: %w", fullPath, err)
+		}
+		subs[fullPath] = submoduleState{Head: h, Index: idx, Worktree: wt}
+		err = captureSubmodulesRecursive(subDir, fullPath, h, idx, wt, depth+1, visited, subs)
+		delete(visited, realSub)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func enclosingSubmodule(p string, subs map[string]submoduleState) string {
+	best := p
+	for k := range subs {
+		if len(k) < len(best) && strings.HasPrefix(p, k+"/") {
+			best = k
+		}
+	}
+	return best
+}
+
+func submoduleDrift(before, after map[string]submoduleState) []string {
+	seen := map[string]bool{}
+	var drifted []string
+	record := func(p string) {
+		if !seen[p] {
+			seen[p] = true
+			drifted = append(drifted, p)
+		}
+	}
+	for p, a := range after {
+		if b, ok := before[p]; !ok || b != a {
+			record(enclosingSubmodule(p, after))
+		}
+	}
+	for p := range before {
+		if _, ok := after[p]; !ok {
+			record(enclosingSubmodule(p, before))
+		}
+	}
+	return drifted
+}
+
+// dirtySubmodules lists checked-out submodules whose own worktree has tracked
+// edits or untracked files. A moved submodule HEAD is already a gitlink change
+// in the worktree tree, so only content inside the submodule is read here.
+func dirtySubmodules(repo string) ([]string, error) {
+	out, err := git(repo, "", "--no-optional-locks", "status", "--porcelain=v2", "-z", "--ignore-submodules=none")
+	if err != nil {
+		return nil, err
+	}
+	items := strings.Split(out, "\x00")
+	var dirty []string
+	for i := 0; i < len(items); i++ {
+		fields := 9
+		switch {
+		case strings.HasPrefix(items[i], "1 "):
+		case strings.HasPrefix(items[i], "2 "):
+			fields = 10
+		default:
+			continue
+		}
+		parts := strings.SplitN(items[i], " ", fields)
+		if len(parts) != fields || len(parts[2]) != 4 {
+			return nil, fmt.Errorf("unexpected git status entry %q", items[i])
+		}
+		if fields == 10 {
+			i++ // -z puts the rename source path in the next item.
+		}
+		if sub := parts[2]; sub[0] == 'S' && (sub[2] == 'M' || sub[3] == 'U') {
+			dirty = append(dirty, parts[fields-1])
+		}
+	}
+	return dirty, nil
+}
+
+// union adds extra paths that are not in skip to paths, sorted and unique.
+func union(paths, extra, skip []string) []string {
+	set := map[string]bool{}
+	for _, p := range paths {
+		set[p] = true
+	}
+	for _, p := range extra {
+		set[p] = true
+	}
+	for _, p := range skip {
+		if !slices.Contains(paths, p) {
+			delete(set, p)
+		}
+	}
+	out := make([]string, 0, len(set))
+	for p := range set {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func differences(repo string, before, after []string) ([]string, error) {
