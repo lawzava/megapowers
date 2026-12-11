@@ -54,6 +54,14 @@ func runRelease(ctx context.Context, root string, args []string, stdout, stderr 
 			return 2
 		}
 	}
+	factoryManifest := filepath.Join(root, "plugins", "megapowers-factory", ".claude-plugin", "plugin.json")
+	if _, err := os.Stat(factoryManifest); err == nil {
+		declared, err := namedManifestVersion(factoryManifest, "megapowers-factory")
+		if err != nil || declared != version {
+			fmt.Fprintf(stderr, "release.sh: plugins/megapowers-factory/.claude-plugin/plugin.json must already declare version %s\n", version)
+			return 2
+		}
+	}
 	if _, err := output(ctx, root, nil, "git", "rev-parse", "--is-inside-work-tree"); err != nil {
 		fmt.Fprintln(stderr, "release.sh: candidate is not a Git checkout")
 		return 2
@@ -120,6 +128,10 @@ func newestChangelogVersion(data []byte) string {
 }
 
 func manifestVersion(path string) (string, error) {
+	return namedManifestVersion(path, "megapowers")
+}
+
+func namedManifestVersion(path, expectedName string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -131,7 +143,7 @@ func manifestVersion(path string) (string, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return "", err
 	}
-	if manifest.Name != "megapowers" || manifest.Version == "" {
+	if manifest.Name != expectedName || manifest.Version == "" {
 		return "", fmt.Errorf("name or version is invalid")
 	}
 	return manifest.Version, nil

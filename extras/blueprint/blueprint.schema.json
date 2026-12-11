@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lawzava/megapowers/extras/blueprint/blueprint.schema.json",
+  "title": "Portable delivery blueprint",
+  "description": "Per-repository delivery settings for an autonomous ticket run: setup probes, gates, risk tiers, sandbox, merge policy and roles. Commands are argv arrays and run from the repository root. Unknown top-level keys are allowed for tool-specific extensions.",
+  "type": "object",
+  "properties": {
+    "repo": {
+      "description": "Repository slug, for example owner/name.",
+      "type": "string",
+      "minLength": 1
+    },
+    "base_branch": {
+      "description": "Branch that pull requests target.",
+      "type": "string",
+      "minLength": 1,
+      "default": "main"
+    },
+    "merge_policy": {
+      "description": "Who may merge. never-auto-merge: the run stops at an open pull request. pr-ready-only: the run may mark the pull request ready for review. owner-policy: merge follows the repository owner's written rule. lawzava-rule: the maintainer's standing merge rule for this repository.",
+      "type": "string",
+      "enum": ["never-auto-merge", "pr-ready-only", "owner-policy", "lawzava-rule"],
+      "default": "never-auto-merge"
+    },
+    "setup_commands": {
+      "description": "Capability probes run before work starts. Keep each probe portable: guard platform-specific tools such as bwrap with uname and command -v checks.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/argv" },
+      "default": []
+    },
+    "gates": {
+      "description": "Named quality gates. Each value is an argv array that must exit 0 on the final diff.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/argv" },
+      "minProperties": 1
+    },
+    "risk_tiers": {
+      "description": "Risk tiers for a diff. Precedence is Tier 2 > Tier 1 > Tier 0, taken as the maximum across every changed file. Tier 2: any changed file matches tier2_deny_zone_globs, even if it also matches a Tier 0 glob (AGENTS.md is Tier 2 although it matches **/*.md). Tier 0: every changed file matches tier0_mechanical_globs, no changed file is a test file, and the diff changes at most tier0_max_changed_lines lines. Tier 1: every other diff, including an empty diff. Globs are repository-relative and slash-separated; ** matches any number of path segments.",
+      "type": "object",
+      "properties": {
+        "tier0_mechanical_globs": {
+          "description": "Globs for zero-ceremony mechanical edits. Must not match test files (*_test.go, *.test.*, *.spec.*, test_*, tests/**, __tests__/**): test edits can weaken assertions or skip tests.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/glob" },
+          "default": ["docs/**", "**/*.md"]
+        },
+        "tier0_max_changed_lines": {
+          "description": "Largest total changed-line count a Tier 0 diff may have. A larger diff is at least Tier 1.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 100
+        },
+        "tier2_deny_zone_globs": {
+          "description": "Globs that force Tier 2 review. Include agent instruction files, this blueprint, lint configuration, CI workflows, hooks and security code so a worker cannot weaken its own rules. Classifiers also treat AGENTS.md, CLAUDE.md, blueprint.json, .archlint.json and .github/workflows/** as Tier 2 when this list omits them.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/glob" },
+          "default": ["AGENTS.md", "CLAUDE.md", "blueprint.json", ".archlint.json", ".github/workflows/**", "**/hooks/**", "**/*secret*"]
+        },
+        "bar_guard_all_tiers": {
+          "description": "The bar guard (no weakened tests, gates or instructions) runs on every tier, including Tier 0. Must stay true.",
+          "type": "boolean",
+          "const": true,
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "sandbox": {
+      "description": "Isolation for build and gate commands. The run uses preferred when the host supports it, else fallback. bwrap needs Linux with unprivileged user namespaces; container needs a container runtime; worktree is a separate Git worktree with no process isolation.",
+      "type": "object",
+      "properties": {
+        "preferred": {
+          "type": "string",
+          "enum": ["bwrap", "container", "worktree"]
+        },
+        "fallback": {
+          "description": "worktree: continue in a separate Git worktree. none: stop when the preferred sandbox is unavailable.",
+          "type": "string",
+          "enum": ["worktree", "none"],
+          "default": "worktree"
+        }
+      },
+      "required": ["preferred"],
+      "additionalProperties": false
+    },
+    "max_gate_retries": {
+      "description": "Fix attempts per failing gate before the run stops.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 2
+    },
+    "max_review_rounds": {
+      "description": "Review and fix rounds before the run stops.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 2
+    },
+    "plan": { "$ref": "#/$defs/role" },
+    "build": { "$ref": "#/$defs/role" },
+    "review": {
+      "description": "Independent review role. cross-vendor-if-available: use a reviewer from another model vendor when the user has one, else a fresh-context subagent. fresh-context-subagent: always use a fresh-context subagent, which works with a single-vendor subscription. model, effort and max_turns are optional hints.",
+      "type": "object",
+      "properties": {
+        "strategy": {
+          "type": "string",
+          "enum": ["cross-vendor-if-available", "fresh-context-subagent"],
+          "default": "cross-vendor-if-available"
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "type": "string", "minLength": 1 },
+        "max_turns": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "ci_watch": {
+      "description": "Watch remote CI on the pull request head before reporting done.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "$defs": {
+    "argv": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "prefixItems": [{ "type": "string", "minLength": 1 }]
+    },
+    "glob": {
+      "type": "string",
+      "minLength": 1,
+      "not": { "pattern": "^/" }
+    },
+    "role": {
+      "description": "Optional model hints for a role. Omit to use the harness default.",
+      "type": "object",
+      "properties": {
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "type": "string", "minLength": 1 },
+        "max_turns": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

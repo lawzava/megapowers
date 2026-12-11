@@ -1,6 +1,6 @@
 ---
 name: writing-agent-instructions
-description: "Create, revise, or audit skills, AGENTS.md, CLAUDE.md, or native memory: triggers, progressive disclosure, evals, retrospectives, memory pruning, and turning mistakes into checks. Not for user READMEs, API docs, or code comments."
+description: "Create, revise, or audit skills, AGENTS.md, CLAUDE.md, or memory: triggers, retrospectives, and turning mistakes into checks. Not for user READMEs."
 ---
 
 # Writing Agent Instructions

@@ -4,7 +4,7 @@ Contents:
 - [Define the boundary](#define-the-boundary)
 - [Write the entrypoint](#write-the-entrypoint)
 - [Validate behavior](#validate-behavior)
-- [Sources](#sources-reviewed-2026-10-21)
+- [Example frontmatter](#example-frontmatter)
 
 Use a skill when the model needs reusable task judgment, domain context, or a
 workflow that should load only for relevant requests. Keep repository-wide
@@ -89,57 +89,20 @@ Keep the cases blind: nothing the tested model sees names the evaluation, judge,
 rubric, or variant, and each prompt reads as an ordinary user request. Grade
 skill use from the files the transcript shows the model read, not from its own
 account. A judge scores both variants in one pass without knowing which is which.
-Repeat model-based trigger tests because activation varies between runs. Revise
-from patterns across cases, not one failed phrase. For typo, punctuation, link,
+Repeat model-based trigger tests because activation varies between runs. Before
+spawning probe sessions or building a multi-trial harness, get user approval
+and preflight one probe session to confirm authentication and permissions work.
+Revise from patterns across cases, not one failed phrase. For typo, punctuation, link,
 or quoting corrections that do not change behavior, use the relevant format,
-link, and discovery checks without a baseline model run. Move stable,
-machine-checkable requirements into a validator or test instead of adding more
-prose.
+link, and discovery checks without a baseline model run. Move stable, machine-checkable requirements into a validator or test instead of
+adding more prose. Run at least three repeated trials per variant before
+trusting a behavioral delta; confirm every trial actually executed the task.
 
-Before trusting a difference between variants:
+## Example frontmatter
 
-- Preflight one probe session and confirm it can run the task. Nested
-  sessions can fail on expired authentication or a permission classifier;
-  get approval for spawning probe sessions before building a harness.
-- Confirm every trial actually ran the task. A harness, authentication,
-  broker, or plugin-loading failure can produce a clean-looking zero.
-- Run at least three trials per variant and report the count. One run per
-  arm cannot separate a change from run-to-run variation.
-- Compare complete outcomes, such as the full diff and test results, not one
-  visible difference. A gap smaller than the spread between runs is no
-  difference.
-
-On Claude Code, `/doctor prompt-audit` flags instruction text written for
-older models, such as fixed multi-step procedures and verify-twice rules.
-Treat its findings as candidates and validate each removal as above.
-
-## Sources reviewed 2026-10-21
-
-- [Anthropic, Extend Claude with skills](https://code.claude.com/docs/en/skills):
-  loaded skills are not re-read; compaction retains bounded per-skill prefixes
-  within a shared context budget; each description is capped at 1024 characters.
-
-## Sources reviewed 2026-10-08
-
-- [Anthropic, Hooks](https://code.claude.com/docs/en/hooks): write injected
-  context as factual statements, not imperative system instructions.
-- [OpenAI, Build skills for plugins](https://developers.openai.com/plugins/build/skills):
-  state that explicit user instructions take precedence over skill guidance.
-- [OpenAI, Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model):
-  do not write tests for reversible, low-impact changes that mirror the
-  implementation.
-
-## Sources reviewed 2026-09-05
-
-- [OpenAI, Build skills](https://developers.openai.com/codex/skills): skill
-  discovery, implicit activation, `agents/openai.yaml` invocation policy,
-  focused authoring, and trigger testing.
-- [Anthropic, Extend Claude with skills](https://code.claude.com/docs/en/skills):
-  `disable-model-invocation`, supporting files, and baseline outcome evaluation.
-- [Agent Skills specification](https://agentskills.io/specification): required
-  frontmatter, resource layout, relative references, and progressive disclosure.
-- [Agent Skills, Optimizing skill descriptions](https://agentskills.io/skill-creation/optimizing-descriptions):
-  intent-focused descriptions and positive, near-miss negative, repeated trigger
-  evaluation.
-These links are evidence for current client behavior and format constraints.
-Recheck them when authoring for a newer client release.
+```yaml
+---
+name: api-and-data-contracts
+description: "Design or evolve HTTP/RPC APIs, schemas, and migrations with explicit backwards compatibility and error contracts. Not for UI layouts or copy."
+---
+```

@@ -1,6 +1,6 @@
 ---
 name: design-and-plan
-description: "Settle shared contracts and architecture tradeoffs before dependent work starts. Load for unclear behavior, specs, requirements, or multi-step plans. Not for mechanical edits, status updates, or a settled plan."
+description: "Settle architecture tradeoffs, product specs, and multi-step plans before coding. Not for mechanical edits, API wire schemas alone, or a settled plan."
 ---
 
 # Design and Plan

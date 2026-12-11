@@ -1,0 +1,31 @@
+{
+  "name": "megapowers",
+  "version": "0.60.0",
+  "description": "Unified software factory CLI and enforcement companion for Claude Code, Codex, OpenCode, and Cursor.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "megapowers": "./bin/megapowers.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "optionalDependencies": {
+    "@megapowers/cli-darwin-arm64": "0.60.0",
+    "@megapowers/cli-darwin-x64": "0.60.0",
+    "@megapowers/cli-linux-arm64": "0.60.0",
+    "@megapowers/cli-linux-x64": "0.60.0",
+    "@megapowers/cli-win32-x64": "0.60.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lawzava/megapowers.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/lawzava/megapowers"
+}

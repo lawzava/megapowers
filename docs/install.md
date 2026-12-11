@@ -19,10 +19,51 @@ not installed plugin content.
 
 ## Claude Code
 
+> **Pre-release note:** The `release` branch currently points to `v0.60.0`
+> (14 skills, before `megapowers-factory`). To try the 22-skill checkout and
+> `megapowers-factory` now, launch with:
+> `claude --plugin-dir plugins/megapowers --plugin-dir plugins/megapowers-factory`
+
+Post-release marketplace install of the passive core plugin (`megapowers`,
+22 skills, zero code):
+
 ```bash
 claude plugin marketplace add lawzava/megapowers@release
 claude plugin install megapowers@megapowers
 ```
+
+Optional (post-release): install the active software-factory companion
+(`megapowers-factory`, which depends on `megapowers`) for deterministic hooks,
+`/ready`, `/factory`, `/verify`, `/sync`, `/review`, and the read-only
+`verifier` subagent:
+
+```bash
+claude plugin install megapowers-factory@megapowers
+```
+
+Bootstrap the enforcement binary for `megapowers-factory` (whose hooks run in
+`--ask` mode by default: `PreToolUse` requests confirmation on shell/edit
+guards, `Stop` emits advisory `additionalContext` on dirty code lacking a fresh
+passing verification check, and `SessionStart`/`PostCompact` emit the 3-line
+factual anchor; standalone `megapowers init` supports `--mode ask`,
+`--mode block` for hard blocking, and `--mode advisory` for advisory context
+only):
+
+- **Fresh setup (no prior standalone Claude hooks):**
+  ```bash
+  go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
+  ~/.config/megapowers/bin/megapowers init --binary-only
+  ```
+- **Migrating from prior standalone `megapowers init` Claude hooks:** if
+  `megapowers-factory` is enabled in user-level `~/.claude/settings.json` and
+  you want auto-configuration across detected harnesses, run
+  `~/.config/megapowers/bin/megapowers init` (without `--harness claude`) to
+  prune the 6 duplicate managed Claude hook pairs automatically (note: auto
+  `init` also configures any other detected harnesses on the machine;
+  `--binary-only` alone does not remove previously wired hooks). If the
+  companion is enabled only at project/local scope, or you do not want other
+  harnesses touched, remove the standalone managed Claude hook entries from
+  `~/.claude/settings.json` manually and run `--binary-only`.
 
 Verify registration:
 
@@ -44,6 +85,12 @@ For a project-scoped install, add `--scope project` to both marketplace and
 install commands. For a local user-only install, use `--scope local`.
 
 ## Codex
+
+> **Pre-release note:** The `release` branch currently serves `v0.60.0` (14
+> skills). To try the 22-skill checkout today, use the local `CODEX_HOME`
+> commands in [Developing this repository](#developing-this-repository).
+
+Post-release marketplace install (tracks the attested `release` branch):
 
 ```bash
 codex plugin marketplace add lawzava/megapowers --ref release
@@ -97,20 +144,37 @@ supporting files, not the repository-only Claude Code output style. The
 - **Agent Plugins 1.0:** `plugins/megapowers/plugin.json` follows the closed
   [Agent Plugins 1.0 schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
   alongside `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`.
-- **`skills.sh` (`npx skills add`):** only the 14 shipped skills under
+- **`skills.sh` (`npx skills add`):** only the shipped skills under
   `plugins/megapowers/skills/` use `SKILL.md` (repository-only guides in
   `extras/skills/` use `GUIDE.md`), so `npx skills add lawzava/megapowers`
   discovers the shipped catalog cleanly.
-- **Claude.ai / Cowork:** install through the Anthropic Plugin Directory or
-  copy `plugins/megapowers/skills/` for non-CLI workspaces (`safe-effects`,
-  `evidence-research`, `work-sync`, `humanizing-prose`, `design-and-plan`, and
-  `grill-me` work without a local code repository).
+- **Claude.ai / Cowork:** install from the Anthropic Plugin Directory once
+  external submission is accepted (pending acceptance), or copy
+  `plugins/megapowers/skills/` manually for non-CLI workspaces (`safe-effects`,
+  `evidence-research`, `work-sync`, `humanizing-prose`, `design-and-plan`,
+  `grill-me`, `decision-and-strategy`, `meeting-and-stakeholder-ops`, and
+  `incident-and-triage` are authored for shell-free use; live Cowork runtime
+  behavior remains unverified until tested in Cowork, and Cowork has no Tier 2
+  enforcement adapter).
+- **Cursor and unified CLI (`cmd/megapowers`):** build the single-binary CLI
+  from this checkout (`go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers`).
+  If `megapowers-factory` is not installed, run
+  `~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor`.
+  If `megapowers-factory` already owns Claude Code hooks, omit `claude`
+  (`--harness codex,cursor`) so Claude hooks are not registered twice. Run
+  `~/.config/megapowers/bin/megapowers ready --repo .` to grade any repository
+  across 8 factory pillars and `~/.config/megapowers/bin/megapowers doctor` to
+  audit local setup. See [packages/cli/README.md](../packages/cli/README.md).
+- **OpenCode V2 deterministic plugin:** see
+  [packages/opencode-megapowers/README.md](../packages/opencode-megapowers/README.md)
+  for checkout-local plugin registration with shell/bypass guards, bar-guard,
+  session receipts, runaway loop protection, and compaction anchoring.
 - **Antigravity (`agy`):** register `plugins/megapowers/skills/` as a local
   skill source or install via `npx skills add lawzava/megapowers`. Configure
   local hooks or subagent bindings outside the passive plugin.
-- **Optional deterministic enforcement:** the shipped plugin stays 100%
-  passive and code-free. For opt-in Claude Code hooks, Codex `hooks.json`, or
-  an OpenCode V2 plugin, see repository-only
+- **Optional deterministic enforcement:** the shipped core plugin stays 100%
+  passive and code-free. Opt-in hooks and adapters live in `cmd/megapowers`,
+  `plugins/megapowers-factory`, `packages/opencode-megapowers`, and
   [extras/enforcement/](../extras/enforcement/README.md).
 
 ## Developing this repository
@@ -244,6 +308,7 @@ scripts/validate.sh
 bash evals/run-all.sh --json results.jsonl
 claude plugin validate --strict .claude-plugin/marketplace.json
 claude plugin validate --strict plugins/megapowers
+claude plugin validate --strict plugins/megapowers-factory
 ```
 
 These checks validate structure and deterministic regressions. They do not

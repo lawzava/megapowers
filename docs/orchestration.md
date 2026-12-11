@@ -22,6 +22,14 @@ A lane is one independent piece of work that a single agent can own.
 | Daily/weekly rollup, ops check-in, decision brief, or cross-channel sync | Use `work-sync`; briefs never authorize sending or mutating trackers. |
 | Residual high-stakes uncertainty after executable checks | Use `independent-review`. |
 | Deploy, message, migration, charge, destructive query, or external write | Use `safe-effects` before execution. |
+| Audit repo readiness across 8 software-factory pillars (A to F) or draft a lean `AGENTS.md` | Use `repo-readiness`. |
+| Behavior-preserving sweep to prune dead code, stale docs, or lint baseline debt | Use `entropy-garden`. |
+| Specify HTTP/RPC/GraphQL wire formats, error codes, DB schemas, or expand-contract migrations | Use `api-and-data-contracts`. |
+| Build or redesign UI screens/components with design tokens, accessibility, and viewport QA | Use `ui-and-visual-build`. |
+| Threat model, auth/secret/supply-chain audit, and rollback checklist before release | Use `security-and-release`. |
+| Structured business/product decision memo with one-way vs two-way door reversibility | Use `decision-and-strategy`. |
+| Timeboxed meeting pre-reads, agendas, decision logs, owner actions, and recap drafts | Use `meeting-and-stakeholder-ops`. |
+| Active outage or business escalation needing SEV triage, containment, updates, and postmortem | Use `incident-and-triage`. |
 
 `orchestrating` starts with a short lane scan. Honor explicit delegation requests.
 Otherwise, delegate only when coordination value exceeds its overhead, such as

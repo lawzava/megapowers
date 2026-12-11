@@ -4,7 +4,7 @@
   "merge_policy": "lawzava-rule",
   "setup_commands": [
     ["shellcheck", "--version"],
-    ["bwrap", "--die-with-parent", "--new-session", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--unshare-net", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--", "/usr/bin/true"],
+    ["sh", "-c", "if [ \"$(uname -s)\" = Linux ] && command -v bwrap >/dev/null 2>&1; then bwrap --die-with-parent --new-session --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --unshare-net --cap-drop ALL --ro-bind / / -- /usr/bin/true; fi"],
     ["jq", "--version"],
     ["rg", "--version"]
   ],
@@ -15,7 +15,7 @@
     "archlint": ["archlint", "."]
   },
   "risk_tiers": {
-    "tier0_mechanical_globs": ["docs/**", "**/*.md", "**/*_test.go", "**/*.test.*"],
+    "tier0_mechanical_globs": ["docs/**", "**/*.md"],
     "tier0_max_changed_lines": 100,
     "tier2_deny_zone_globs": [
       ".github/workflows/**",
@@ -28,6 +28,8 @@
       "plugins/megapowers/skills/**",
       "AGENTS.md",
       "CLAUDE.md",
+      "blueprint.json",
+      ".archlint.json",
       "scripts/release.sh",
       "scripts/security-lint*",
       "scripts/cmd/security-lint/**",

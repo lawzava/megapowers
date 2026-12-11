@@ -115,7 +115,7 @@ func TestDocsContract(t *testing.T) {
 	root := repoRoot(t)
 	for _, rel := range []string{
 		"README.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md",
-		"docs/advanced/independent-review.md", "docs/advanced/evals.md",
+		"docs/launch-checklist.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md",
 		"plugins/megapowers/README.md", "evals/README.md", "evals/RESULTS.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
@@ -127,7 +127,7 @@ func TestDocsContract(t *testing.T) {
 			t.Errorf("obsolete surface remains: %s", rel)
 		}
 	}
-	active := []string{"README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md", "plugins/megapowers/README.md", "evals/README.md"}
+	active := []string{"README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md", "docs/launch-checklist.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md", "plugins/megapowers/README.md", "evals/README.md"}
 	for _, rel := range active {
 		body := read(t, root, rel)
 		for _, removed := range []string{"models.toml", "delegates.toml", "model catalog", "mega-orchestration", "mega-guardrails"} {
@@ -135,7 +135,7 @@ func TestDocsContract(t *testing.T) {
 		}
 	}
 	readme := read(t, root, "README.md")
-	for _, marker := range []string{"exactly one plugin", "Claude Code and Codex", "installed-plugin A/B", "skills/catalog.json"} {
+	for _, marker := range []string{"Claude Code and Codex", "passive core plugin", "optional Claude Code companion plugin", "megapowers-factory", "megapowers ready", "installed-plugin A/B", "skills/catalog.json"} {
 		requireContains(t, readme, marker, "README")
 	}
 	evalsReadme := read(t, root, "evals/README.md")
@@ -186,20 +186,21 @@ func TestFreshnessContract(t *testing.T) {
 func TestNativeFirstContract(t *testing.T) {
 	root := repoRoot(t)
 	names := catalogNames(t, root)
-	for _, marketplace := range []struct {
-		path, source string
-	}{
-		{".claude-plugin/marketplace.json", "./plugins/megapowers"},
-		{".agents/plugins/marketplace.json", "./plugins/megapowers"},
-	} {
-		var document map[string]any
-		if err := json.Unmarshal([]byte(read(t, root, marketplace.path)), &document); err != nil {
-			t.Fatal(err)
-		}
-		plugins, _ := document["plugins"].([]any)
-		if len(plugins) != 1 || plugins[0].(map[string]any)["name"] != "megapowers" {
-			t.Errorf("%s must expose only megapowers", marketplace.path)
-		}
+	var claudeDoc map[string]any
+	if err := json.Unmarshal([]byte(read(t, root, ".claude-plugin/marketplace.json")), &claudeDoc); err != nil {
+		t.Fatal(err)
+	}
+	claudePlugins, _ := claudeDoc["plugins"].([]any)
+	if len(claudePlugins) != 2 || claudePlugins[0].(map[string]any)["name"] != "megapowers" || claudePlugins[1].(map[string]any)["name"] != "megapowers-factory" {
+		t.Errorf(".claude-plugin/marketplace.json must expose megapowers and megapowers-factory, got %v", claudePlugins)
+	}
+	var codexDoc map[string]any
+	if err := json.Unmarshal([]byte(read(t, root, ".agents/plugins/marketplace.json")), &codexDoc); err != nil {
+		t.Fatal(err)
+	}
+	codexPlugins, _ := codexDoc["plugins"].([]any)
+	if len(codexPlugins) != 1 || codexPlugins[0].(map[string]any)["name"] != "megapowers" {
+		t.Errorf(".agents/plugins/marketplace.json must expose only megapowers")
 	}
 	actualSkills, err := skillDirectories(root)
 	if err != nil {

@@ -34,8 +34,9 @@
     },
     {
       "from_glob": "extras/**/*.go",
+      "exclude_globs": ["extras/enforcement/cmd/**", "extras/blueprint/classify.go"],
       "forbid_import_glob": "github.com/lawzava/megapowers/**",
-      "reason": "Extras scripts are copied and run outside this repository.",
+      "reason": "Standalone extras/scripts helpers are copied and run outside this repository.",
       "fix": "Use the standard library or copy the small helper into the script."
     },
     {

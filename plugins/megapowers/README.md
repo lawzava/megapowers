@@ -8,16 +8,16 @@ orchestration daemon, or vendor choice.
 
 ## Contents
 
-- `skills/`: one skill per task type: orchestration, structured interviews
-  (`grill-me`), research, design (with zero-downtime migration guidance),
-  implementation with language-specific code judgment, debugging, verification
-  (with browser visual QA guidance), actions with real-world side effects, long
-  unattended runs, end-of-session close-off (`close-off`), independent review,
-  live work syncs and decision briefs (`work-sync`), prose, and writing agent
-  instructions (including current-session retrospectives and memory hygiene).
+- `skills/`: 22 task skills across core engineering (orchestration, design,
+  TDD, debugging, verification, safe effects, independent review, autonomous
+  runs, close-off, grill-me, research, work syncs, prose, instruction
+  authoring), software factory discipline (`repo-readiness`, `entropy-garden`,
+  `api-and-data-contracts`, `ui-and-visual-build`, `security-and-release`), and
+  zero-shell business operations (`decision-and-strategy`,
+  `meeting-and-stakeholder-ops`, `incident-and-triage`).
   `skills/catalog.json` records whether each skill is stable or experimental,
   since portable skill frontmatter has no field for that.
-- `skills/index.json`: the OpenCode HTTP catalog for all 14 skills and their files.
+- `skills/index.json`: the OpenCode HTTP catalog for all shipped skills and their files.
 - `plugin.json` (Agent Plugins 1.0), `.claude-plugin/plugin.json`, and
   `.codex-plugin/plugin.json`: plugin metadata for each harness.
 

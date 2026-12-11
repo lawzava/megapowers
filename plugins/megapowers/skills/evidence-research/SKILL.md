@@ -1,6 +1,6 @@
 ---
 name: evidence-research
-description: "Gather and classify evidence beyond the repository or workspace: upstream behavior, history, incidents, or external claims. State what settles the decision. Not for repository-only code tracing or summarizing provided material."
+description: "Gather and classify evidence outside the repo: upstream behavior, history, or external claims. Not for code tracing or summarizing provided material."
 ---
 
 # Evidence Research

@@ -2,7 +2,7 @@
   "$schema": "https://www.schemastore.org/claude-code-marketplace.json",
   "name": "megapowers",
   "owner": { "name": "lawzava" },
-  "description": "One native-first workflow plugin for Claude Code and Codex.",
+  "description": "Native-first workflow skills plus an optional software factory companion plugin for Claude Code and Codex.",
   "plugins": [
     {
       "name": "megapowers",
@@ -10,6 +10,13 @@
       "description": "Task skills (plan, TDD, debug, verify, safe effects, independent model review, orchestration). Uses native agents, goals, and permissions.",
       "category": "workflow",
       "tags": ["workflow", "skills", "safety", "tdd", "debugging", "verification", "orchestration", "codex"]
+    },
+    {
+      "name": "megapowers-factory",
+      "source": "./plugins/megapowers-factory",
+      "description": "Optional Claude Code software factory companion: deterministic enforcement hooks, /ready, /factory, /verify, /sync, /review commands, and an independent verifier subagent.",
+      "category": "workflow",
+      "tags": ["software-factory", "hooks", "verification", "guardrails", "megapowers"]
     }
   ]
 }

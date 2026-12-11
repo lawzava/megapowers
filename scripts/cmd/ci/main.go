@@ -14,8 +14,19 @@ func main() {
 }
 
 func runCLI(ctx context.Context, args []string, getenv func(string) string, runner commandExecutor, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ci <staticcheck|eval-gate|release-verify|manifest-versions|release-smoke|plugin-tree|attestation|release-fast-forward|build-cli-release>")
+		return 2
+	}
+	if args[0] == "build-cli-release" {
+		if err := runBuildCLIRelease(ctx, args[1:], stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "ci build-cli-release: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: ci <staticcheck|eval-gate|release-verify|manifest-versions|release-smoke|plugin-tree|attestation|release-fast-forward>")
+		fmt.Fprintln(stderr, "usage: ci <staticcheck|eval-gate|release-verify|manifest-versions|release-smoke|plugin-tree|attestation|release-fast-forward|build-cli-release>")
 		return 2
 	}
 	var err error
@@ -37,13 +48,25 @@ func runCLI(ctx context.Context, args []string, getenv func(string) string, runn
 			"plugins/megapowers/.codex-plugin/plugin.json",
 		)
 		if err == nil {
+			if _, statErr := os.Stat("plugins/megapowers-factory/.claude-plugin/plugin.json"); statErr == nil {
+				factoryVer, _, fErr := readManifestVersions(
+					"plugins/megapowers-factory/.claude-plugin/plugin.json",
+					"plugins/megapowers/.claude-plugin/plugin.json",
+				)
+				if fErr != nil || factoryVer != claudeVersion {
+					err = fmt.Errorf("factory companion version mismatch: %v", fErr)
+				}
+			}
+		}
+		if err == nil {
 			err = appendWorkflowValues(getenv("GITHUB_OUTPUT"), "claude="+claudeVersion, "codex="+codexVersion)
 		}
 	case "release-smoke":
 		err = runReleaseSmoke(ctx, getenv, runner)
 	case "plugin-tree":
 		var result pluginTreeResult
-		result, err = hashPluginTreeWithPrefix("plugins/megapowers", "plugins/megapowers")
+		// Attest every shipped plugin directory (core + optional companion) and their executable modes.
+		result, err = hashPluginTreeWithPrefix("plugins", "plugins")
 		if err == nil {
 			fmt.Fprintln(stdout, "plugin tree sha256sum manifest:")
 			fmt.Fprint(stdout, result.HashManifest)

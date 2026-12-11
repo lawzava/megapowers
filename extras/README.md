@@ -21,7 +21,7 @@ them. Contract tests live under `scripts/contracts/` and
 `skills/megapowers-doctor/GUIDE.md`, `skills/upgrading-megapowers/GUIDE.md`, and
 `skills/mcp-setup/GUIDE.md` retain their original text for repository-only use.
 They use `GUIDE.md` instead of `SKILL.md` so recursive installers such as
-`npx skills add` discover only the 14 shipped skills under
+`npx skills add` discover only the 22 shipped skills under
 `plugins/megapowers/skills/`. Their old plugin-relative helper paths are
 historical; run helpers from `extras/scripts/` as shown above and supply the
 plugin root explicitly. These guides are not part of the supported shipped set.
@@ -43,14 +43,18 @@ references that remain in the plugin source tree.
 
 ## Deterministic enforcement companions
 
-Optional opt-in hooks and plugins live under
-[enforcement/](enforcement/README.md), strictly outside `plugins/megapowers/`:
+Optional opt-in hooks and plugins live outside `plugins/megapowers/` across:
 
-- `enforcement/cmd/megapowers-enforce/`: shared stdlib Go hook CLI for Claude
-  Code (`enforcement/claude/hooks.json`) and Codex CLI
-  (`enforcement/codex/hooks.json`).
-- `enforcement/opencode/megapowers-enforce.mjs`: zero-dependency OpenCode V2
-  ESM plugin with `node --test` coverage.
+- [cmd/megapowers](../packages/cli/README.md): unified stdlib Go CLI (`init`,
+  `doctor`, `enforce` for Claude Code/Codex/Cursor, `scopecheck`, `blueprint`,
+  `ready`).
+- [plugins/megapowers-factory](../plugins/megapowers-factory/README.md):
+  optional Claude Code companion plugin (graceful hook wrapper, 5 slash
+  commands, `verifier` subagent).
+- [packages/opencode-megapowers](../packages/opencode-megapowers/README.md):
+  standalone zero-dependency OpenCode V2 ESM plugin.
+- [enforcement/](enforcement/README.md): source enforcement adapters and golden
+  Go/Node parity tests (`extras/enforcement/opencode/*.test.mjs`).
 
 ## Output style
 

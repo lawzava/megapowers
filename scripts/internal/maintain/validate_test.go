@@ -240,3 +240,77 @@ func TestValidateAgentPluginManifestRejectsInvalidFields(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateTwoPluginMarketplaceContract(t *testing.T) {
+	repo, _ := newValidateFixture(t)
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(".claude-plugin/marketplace.json", `{"name":"megapowers","plugins":[{"name":"megapowers","source":"./plugins/megapowers"},{"name":"megapowers-factory","source":"./plugins/megapowers-factory"}]}`)
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"1.2.3","dependencies":["megapowers"]}`)
+	gitRun(t, repo, "add", ".")
+	gitRun(t, repo, "-c", "commit.gpgsign=false", "commit", "-qm", "add companion")
+
+	if err := validateManifestContract(repo); err != nil {
+		t.Fatalf("valid two-plugin marketplace rejected: %v", err)
+	}
+
+	// Companion version drift must fail.
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"9.9.9","dependencies":["megapowers"]}`)
+	if err := validateManifestContract(repo); err == nil {
+		t.Fatalf("expected companion version drift to fail")
+	}
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"1.2.3","dependencies":["megapowers"]}`)
+
+	// Adding skills/ inside megapowers-factory must fail so npx skills add stays clean.
+	write("plugins/megapowers-factory/skills/dup/SKILL.md", "---\nname: dup\ndescription: x\n---\n")
+	if err := validateManifestContract(repo); err == nil {
+		t.Fatalf("expected plugins/megapowers-factory/skills/ to be rejected")
+	}
+}
+
+func TestVerifySmokeSourceAllowsOptionalFactoryCompanion(t *testing.T) {
+	repo, _ := newValidateFixture(t)
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Core-only checkout passes.
+	if ver, err := verifySmokeSource(repo, "1.2.3"); err != nil || ver != "1.2.3" {
+		t.Fatalf("core-only checkout failed: ver=%q err=%v", ver, err)
+	}
+
+	// Adding matching optional megapowers-factory companion passes.
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"1.2.3","dependencies":["megapowers"]}`)
+	if ver, err := verifySmokeSource(repo, "1.2.3"); err != nil || ver != "1.2.3" {
+		t.Fatalf("two-plugin checkout rejected: ver=%q err=%v", ver, err)
+	}
+
+	// Companion version drift must fail.
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"9.9.9","dependencies":["megapowers"]}`)
+	if _, err := verifySmokeSource(repo, "1.2.3"); err == nil {
+		t.Fatalf("expected companion version drift to fail")
+	}
+	write("plugins/megapowers-factory/.claude-plugin/plugin.json", `{"name":"megapowers-factory","version":"1.2.3","dependencies":["megapowers"]}`)
+
+	// Unexpected third plugin directory must fail.
+	write("plugins/unexpected/README.md", "nope\n")
+	if _, err := verifySmokeSource(repo, "1.2.3"); err == nil {
+		t.Fatalf("expected unexpected plugin directory to fail")
+	}
+}

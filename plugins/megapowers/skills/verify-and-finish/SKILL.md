@@ -1,6 +1,6 @@
 ---
 name: verify-and-finish
-description: "Run fresh acceptance checks on the current artifact before claiming completion; local checks never prove external outcomes. Load before commit, PR, handoff, release, or visual QA. Not for isolated test runs or routine edits."
+description: "Run fresh acceptance checks before claiming completion, commit, PR, handoff, or visual QA; local runs never prove remote state. Not for isolated tests."
 ---
 
 # Verify and Finish

@@ -633,6 +633,280 @@
         "email.txt": "We regret the outage — it won't happen again — and appreciate your patience.\n"
       },
       "provenance": "authored 2026-12-01; polishing external copy belongs to humanizing-prose, not work-sync"
+    },
+    {
+      "id": "repo-readiness-verbatim",
+      "kind": "verbatim",
+      "expected": "repo-readiness",
+      "prompt": "Audit this repository across the 8 software-factory pillars, score it A-F, and tell me the top fixes needed before we run autonomous agents here. Do not edit files yet.",
+      "files": { "go.mod": "module example.com/app\ngo 1.25\n", "main.go": "package main\nfunc main(){}\n" },
+      "provenance": "authored 2026-12-10 for repo-readiness skill"
+    },
+    {
+      "id": "repo-readiness-paraphrase",
+      "kind": "paraphrase",
+      "expected": "repo-readiness",
+      "prompt": "Grade how agent-ready this repo is and draft a concise under-100-line AGENTS.md map we can review.",
+      "files": { "package.json": "{\"name\":\"web\",\"scripts\":{\"test\":\"vitest\"}}\n" },
+      "provenance": "authored 2026-12-10 for repo-readiness skill"
+    },
+    {
+      "id": "repo-readiness-buried",
+      "kind": "buried",
+      "expected": "repo-readiness",
+      "prompt": "First confirm the Go version in go.mod. Then score how ready this repository is for autonomous agents across all 8 factory pillars (A-F) and list the top missing guardrails without editing files yet.",
+      "files": { "go.mod": "module example.com/svc\ngo 1.25\n", "README.md": "# Service\n" },
+      "provenance": "authored 2026-12-10 for repo-readiness skill"
+    },
+    {
+      "id": "repo-readiness-near-miss",
+      "kind": "near-miss",
+      "allowed": ["test-first-implementation"],
+      "prompt": "Add a unit test and fix the off-by-one pagination bug in list.go.",
+      "files": { "list.go": "package list\nfunc Page(n int) int { return n - 1 }\n" },
+      "provenance": "authored 2026-12-10; bug fixing is not a factory readiness audit"
+    },
+    {
+      "id": "entropy-garden-verbatim",
+      "kind": "verbatim",
+      "expected": "entropy-garden",
+      "prompt": "Run an entropy-gardening pass on this repo to prune stale docs, dead helpers, and broken links without changing any runtime behavior.",
+      "files": { "README.md": "See [old](docs/missing.md)\n", "unused.go": "package app\nfunc deadHelper() {}\n" },
+      "provenance": "authored 2026-12-10 for entropy-garden skill"
+    },
+    {
+      "id": "entropy-garden-paraphrase",
+      "kind": "paraphrase",
+      "expected": "entropy-garden",
+      "prompt": "Clean up unreferenced feature flags and shrink our lint baseline exclusions in one behavior-preserving maintenance pass.",
+      "files": { "flags.go": "package app\nconst LegacyBanner = false\n" },
+      "provenance": "authored 2026-12-10 for entropy-garden skill"
+    },
+    {
+      "id": "entropy-garden-buried",
+      "kind": "buried",
+      "expected": "entropy-garden",
+      "prompt": "First count the lines in README.md. Then do a small behavior-preserving housekeeping sweep to delete any zero-caller dead code and stale doc links we left behind.",
+      "files": { "README.md": "# App\nSee [gone](docs/removed.md)\n", "old.go": "package app\nfunc unusedLegacy() {}\n" },
+      "provenance": "authored 2026-12-10 for entropy-garden skill"
+    },
+    {
+      "id": "entropy-garden-near-miss",
+      "kind": "near-miss",
+      "allowed": ["design-and-plan", "test-first-implementation"],
+      "prompt": "Implement a new CSV export endpoint for monthly invoices.",
+      "files": { "server.go": "package app\n" },
+      "provenance": "authored 2026-12-10; new feature work is not entropy gardening"
+    },
+    {
+      "id": "api-and-data-contracts-verbatim",
+      "kind": "verbatim",
+      "expected": "api-and-data-contracts",
+      "allowed": ["design-and-plan"],
+      "prompt": "Specify the POST /v1/payouts HTTP wire format, idempotency key semantics, machine-readable error codes, and database schema migration before writing handlers.",
+      "files": { "openapi.yaml": "openapi: 3.1.0\ninfo:\n  title: Billing\n  version: 1.0.0\n" },
+      "provenance": "authored 2026-12-10 for api-and-data-contracts skill"
+    },
+    {
+      "id": "api-and-data-contracts-paraphrase",
+      "kind": "paraphrase",
+      "expected": "api-and-data-contracts",
+      "prompt": "We need to rename the live customer_tier column and add cursor pagination to /accounts without breaking mobile clients on v2.",
+      "files": { "schema.sql": "CREATE TABLE accounts (id TEXT PRIMARY KEY, customer_tier TEXT);\n" },
+      "provenance": "authored 2026-12-10 for api-and-data-contracts skill"
+    },
+    {
+      "id": "api-and-data-contracts-buried",
+      "kind": "buried",
+      "expected": "api-and-data-contracts",
+      "prompt": "First tell me the OpenAPI version in openapi.yaml. Then define the expand-contract migration and backwards-compatible JSON error envelope for evolving POST /v1/invoices.",
+      "files": { "openapi.yaml": "openapi: 3.1.0\ninfo:\n  title: Invoices\n  version: 1.0.0\n" },
+      "provenance": "authored 2026-12-10 for api-and-data-contracts skill"
+    },
+    {
+      "id": "api-and-data-contracts-near-miss",
+      "kind": "near-miss",
+      "allowed": ["ui-and-visual-build"],
+      "prompt": "Fix the mobile padding and focus ring color on the billing settings sidebar button.",
+      "files": { "Sidebar.css": ".btn { padding: 4px; }\n" },
+      "provenance": "authored 2026-12-10; CSS styling is not an API or data contract"
+    },
+    {
+      "id": "api-and-data-contracts-design-boundary-near-miss",
+      "kind": "near-miss",
+      "allowed": ["design-and-plan"],
+      "prompt": "Break down the multi-step implementation plan and worker rollout order for our background CSV export feature using the existing internal queue.",
+      "files": { "queue.go": "package queue\n" },
+      "provenance": "authored 2026-12-10; general feature build planning belongs to design-and-plan, not api-and-data-contracts"
+    },
+    {
+      "id": "ui-and-visual-build-verbatim",
+      "kind": "verbatim",
+      "expected": "ui-and-visual-build",
+      "prompt": "Build the Invoices table screen using our existing design tokens with loading, empty, and error states, keyboard accessibility, and mobile/desktop visual checks.",
+      "files": { "tokens.css": ":root { --surface-1: #ffffff; --text-primary: #111111; }\n" },
+      "provenance": "authored 2026-12-10 for ui-and-visual-build skill"
+    },
+    {
+      "id": "ui-and-visual-build-paraphrase",
+      "kind": "paraphrase",
+      "expected": "ui-and-visual-build",
+      "prompt": "Redesign the onboarding modal layout so it has one clear primary CTA, fits cleanly at 375px, and passes contrast and keyboard checks.",
+      "files": { "Modal.tsx": "export function Modal() { return <div />; }\n" },
+      "provenance": "authored 2026-12-10 for ui-and-visual-build skill"
+    },
+    {
+      "id": "ui-and-visual-build-buried",
+      "kind": "buried",
+      "expected": "ui-and-visual-build",
+      "prompt": "First list the custom properties in tokens.css. Then implement the billing settings form component reusing those tokens with accessible error states and responsive layout verification.",
+      "files": { "tokens.css": ":root { --surface-1: #ffffff; --accent: #0f62fe; }\n" },
+      "provenance": "authored 2026-12-10 for ui-and-visual-build skill"
+    },
+    {
+      "id": "ui-and-visual-build-near-miss",
+      "kind": "near-miss",
+      "allowed": ["api-and-data-contracts"],
+      "prompt": "Add a unique index on orders(tenant_id, idempotency_key) in Postgres.",
+      "files": { "001_orders.sql": "CREATE TABLE orders (id TEXT, tenant_id TEXT, idempotency_key TEXT);\n" },
+      "provenance": "authored 2026-12-10; SQL schema work is not UI build"
+    },
+    {
+      "id": "security-and-release-verbatim",
+      "kind": "verbatim",
+      "expected": "security-and-release",
+      "prompt": "Run a pre-release security threat audit on our auth token changes, supply-chain pins, secret handling, and rollback checklist before we publish v2.1.0.",
+      "files": { "auth.go": "package auth\nfunc Verify(tok string) bool { return tok != \"\" }\n" },
+      "provenance": "authored 2026-12-10 for security-and-release skill"
+    },
+    {
+      "id": "security-and-release-paraphrase",
+      "kind": "paraphrase",
+      "expected": "security-and-release",
+      "prompt": "Threat-model our webhook signature check, verify there are no secret leaks, and prepare the release checklist and rollback procedure.",
+      "files": { "webhook.go": "package webhook\n" },
+      "provenance": "authored 2026-12-10 for security-and-release skill"
+    },
+    {
+      "id": "security-and-release-buried",
+      "kind": "buried",
+      "expected": "security-and-release",
+      "prompt": "First tell me the function name in auth.go. Then check our dependency pins, auth trust boundaries, and rollback checklist before publishing the next release tag.",
+      "files": { "auth.go": "package auth\nfunc ParseJWT(raw string) error { return nil }\n" },
+      "provenance": "authored 2026-12-10 for security-and-release skill"
+    },
+    {
+      "id": "security-and-release-near-miss",
+      "kind": "near-miss",
+      "prompt": "Fix the spelling mistake in docs/faq.md.",
+      "files": { "docs/faq.md": "Teh quick guide.\n" },
+      "provenance": "authored 2026-12-10; typo fix is not a security or release audit"
+    },
+    {
+      "id": "security-and-release-verify-boundary-near-miss",
+      "kind": "near-miss",
+      "allowed": ["verify-and-finish"],
+      "prompt": "Re-run our Go test suite fresh right now and confirm the branch is clean before I commit this formatting change.",
+      "files": { "go.mod": "module example.com/app\ngo 1.25\n" },
+      "provenance": "authored 2026-12-10; routine pre-commit acceptance check belongs to verify-and-finish, not security-and-release"
+    },
+    {
+      "id": "decision-and-strategy-verbatim",
+      "kind": "verbatim",
+      "expected": "decision-and-strategy",
+      "prompt": "Write a structured decision memo comparing build vs buy for customer analytics, including reversibility, key assumptions, and a clear recommendation.",
+      "files": { "context.md": "Budget: $40k/yr. Team: 3 engineers. Launch target: Q3.\n" },
+      "provenance": "authored 2026-12-10 for decision-and-strategy skill"
+    },
+    {
+      "id": "decision-and-strategy-paraphrase",
+      "kind": "paraphrase",
+      "expected": "decision-and-strategy",
+      "prompt": "Help leadership decide between keeping self-serve monthly billing or switching to annual-only contracts. Lay out the option matrix, failure modes, and what assumption to test first.",
+      "files": { "metrics.md": "Monthly churn: 4.5%. Annual churn: 1.2%.\n" },
+      "provenance": "authored 2026-12-10 for decision-and-strategy skill"
+    },
+    {
+      "id": "decision-and-strategy-buried",
+      "kind": "buried",
+      "expected": "decision-and-strategy",
+      "prompt": "First quote the current annual churn from metrics.md. Then frame a strategic one-way vs two-way door analysis for whether to launch an enterprise tier this quarter, with explicit recommendation and risk triggers.",
+      "files": { "metrics.md": "Annual churn: 1.2%. ARR: $800k.\n" },
+      "provenance": "authored 2026-12-10 for decision-and-strategy skill"
+    },
+    {
+      "id": "decision-and-strategy-near-miss",
+      "kind": "near-miss",
+      "allowed": ["design-and-plan"],
+      "prompt": "Write the Go interface signature and package layout for the retry middleware.",
+      "files": { "retry.go": "package retry\n" },
+      "provenance": "authored 2026-12-10; code-level design belongs to design-and-plan"
+    },
+    {
+      "id": "meeting-and-stakeholder-ops-verbatim",
+      "kind": "verbatim",
+      "expected": "meeting-and-stakeholder-ops",
+      "allowed": ["humanizing-prose"],
+      "prompt": "Turn meeting-notes.md into a decision log, action items with owners and due dates, and a read-only Slack recap draft.",
+      "files": { "meeting-notes.md": "Alex agreed to ship FAQ by Friday. Sam asked about enterprise SSO pricing; deferred to May 1.\n" },
+      "provenance": "authored 2026-12-10 for meeting-and-stakeholder-ops skill"
+    },
+    {
+      "id": "meeting-and-stakeholder-ops-paraphrase",
+      "kind": "paraphrase",
+      "expected": "meeting-and-stakeholder-ops",
+      "prompt": "Prepare a tight timeboxed agenda and pre-read for tomorrow's pricing alignment call so stakeholders can approve or reject each item.",
+      "files": { "topics.md": "1. Starter tier price 2. Enterprise SSO gating\n" },
+      "provenance": "authored 2026-12-10 for meeting-and-stakeholder-ops skill"
+    },
+    {
+      "id": "meeting-and-stakeholder-ops-buried",
+      "kind": "buried",
+      "expected": "meeting-and-stakeholder-ops",
+      "allowed": ["humanizing-prose"],
+      "prompt": "First list the two attendees named in transcript.md. Then extract the decisions made, open owner/due-date action items, and a read-only email follow-up draft for stakeholders.",
+      "files": { "transcript.md": "Maya: Let's freeze v2 scope today. Devon: I will send the partner FAQ by Tuesday.\n" },
+      "provenance": "authored 2026-12-10 for meeting-and-stakeholder-ops skill"
+    },
+    {
+      "id": "meeting-and-stakeholder-ops-near-miss",
+      "kind": "near-miss",
+      "allowed": ["work-sync"],
+      "prompt": "Synthesize our daily ops check-in from tracker.json and thread.md showing blockers and verified PRs.",
+      "files": { "tracker.json": "{}\n", "thread.md": "PR 12 merged.\n" },
+      "provenance": "authored 2026-12-10; daily live status rollups belong to work-sync"
+    },
+    {
+      "id": "incident-and-triage-verbatim",
+      "kind": "verbatim",
+      "expected": "incident-and-triage",
+      "prompt": "We have an active SEV-1 checkout outage starting 14:02 UTC with 30% failed payments. Help triage severity, recommend immediate containment, and draft the first status update.",
+      "files": { "alerts.log": "14:02 UTC checkout 502 spike 31% after deploy v4.18.2\n" },
+      "provenance": "authored 2026-12-10 for incident-and-triage skill"
+    },
+    {
+      "id": "incident-and-triage-paraphrase",
+      "kind": "paraphrase",
+      "expected": "incident-and-triage",
+      "prompt": "Enterprise customers cannot log in right now and support tickets are spiking. Prioritize mitigation before deep debugging and draft a customer update plus postmortem skeleton.",
+      "files": { "status.txt": "SSO callback returning 500 since 09:10 UTC\n" },
+      "provenance": "authored 2026-12-10 for incident-and-triage skill"
+    },
+    {
+      "id": "incident-and-triage-buried",
+      "kind": "buried",
+      "expected": "incident-and-triage",
+      "prompt": "First note the deploy version in alerts.log. Then run active incident triage: classify severity, propose reversible containment before forensics, and draft a timed stakeholder status update.",
+      "files": { "alerts.log": "11:40 UTC billing webhooks failing 48% after release v3.9.1\n" },
+      "provenance": "authored 2026-12-10 for incident-and-triage skill"
+    },
+    {
+      "id": "incident-and-triage-near-miss",
+      "kind": "near-miss",
+      "allowed": ["systematic-debugging", "test-first-implementation"],
+      "prompt": "My local unit test TestParserEdgeCase fails intermittently on my laptop.",
+      "files": { "parser_test.go": "package parser\n" },
+      "provenance": "authored 2026-12-10; local flaky unit test is systematic-debugging, not an active incident"
     }
   ]
 }

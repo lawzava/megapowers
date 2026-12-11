@@ -1,7 +1,7 @@
 {
   "name": "megapowers",
   "version": "0.60.0",
-  "description": "Native-first workflow plugin for Claude Code and Codex: task skills for planning, test-first implementation, debugging, verification, safe effects, independent model review, and orchestration.",
+  "description": "Passive 22-skill workflow plugin for Claude Code, Codex, and Agent Skills harnesses: engineering, software factory readiness, verification, safe effects, independent review, and zero-shell business ops.",
   "author": {
     "name": "lawzava"
   },
@@ -21,8 +21,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "megapowers",
-    "shortDescription": "Native-first workflow skills.",
-    "longDescription": "Task-level skills for orchestration, structured interviews, evidence research, design, test-first implementation, debugging, verification, real-world effects, autonomous work, session close-off, independent model review, work syncs and decision briefs, memory hygiene, prose, and instruction authoring. Uses native agents, goals, and permissions.",
+    "shortDescription": "Passive 22-skill engineering and business workflow catalog.",
+    "longDescription": "22 passive task-level skills for software engineering, factory readiness, API/data contracts, UI build, security and release checklists, TDD, debugging, verification, safe external effects, independent review, orchestration, autonomous runs, and zero-shell business operations (decisions, meetings, incident triage, work syncs, prose). Uses native agents, goals, and permissions.",
     "developerName": "lawzava",
     "category": "Developer Tools",
     "capabilities": [

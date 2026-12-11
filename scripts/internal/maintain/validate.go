@@ -170,18 +170,33 @@ func runValidate(ctx context.Context, root string, args []string, stdout, stderr
 	} else {
 		fail++
 	}
-	nodeTestPath := filepath.Join(root, "extras/enforcement/opencode/megapowers-enforce.test.mjs")
-	if _, err := os.Stat(nodeTestPath); err != nil {
-		fmt.Fprintf(stderr, "  FAIL OpenCode enforcement plugin tests (missing %s)\n", nodeTestPath)
+	nodeTests, err := OpenCodeTestFiles(root)
+	if err != nil {
+		fmt.Fprintf(stderr, "  FAIL OpenCode enforcement plugin tests (%v)\n", err)
 		fail++
 	} else if executable("node") {
-		run(validation{"OpenCode enforcement plugin tests", 30 * time.Second, []string{"node", "--test", "extras/enforcement/opencode/megapowers-enforce.test.mjs"}})
+		args := append([]string{"node", "--test"}, nodeTests...)
+		run(validation{"OpenCode enforcement plugin tests", 30 * time.Second, args})
 	} else {
 		fmt.Fprintln(stderr, "SKIPPED: OpenCode enforcement plugin tests (node not installed)")
+	}
+	if executable("node") {
+		if pkgTests, pkgErr := PackageNodeTestFiles(root); pkgErr != nil {
+			fmt.Fprintf(stderr, "  FAIL package Node tests (%v)\n", pkgErr)
+			fail++
+		} else if len(pkgTests) > 0 {
+			args := append([]string{"node", "--test"}, pkgTests...)
+			run(validation{"package Node tests", 30 * time.Second, args})
+		}
+	} else {
+		fmt.Fprintln(stderr, "SKIPPED: package Node tests (node not installed)")
 	}
 	if executable("claude") {
 		run(validation{"Claude marketplace strict validation", 90 * time.Second, []string{"claude", "plugin", "validate", "--strict", ".claude-plugin/marketplace.json"}})
 		run(validation{"Claude plugin strict validation", 90 * time.Second, []string{"claude", "plugin", "validate", "--strict", "plugins/megapowers"}})
+		if _, err := os.Stat(filepath.Join(root, "plugins/megapowers-factory/.claude-plugin/plugin.json")); err == nil {
+			run(validation{"Claude factory companion strict validation", 90 * time.Second, []string{"claude", "plugin", "validate", "--strict", "plugins/megapowers-factory"}})
+		}
 	} else {
 		fmt.Fprintln(stderr, "SKIPPED: Claude marketplace strict validation (claude not installed)")
 		fmt.Fprintln(stderr, "SKIPPED: Claude plugin strict validation (claude not installed)")
@@ -191,6 +206,49 @@ func runValidate(ctx context.Context, root string, args []string, stdout, stderr
 		return 1
 	}
 	return 0
+}
+
+// OpenCodeTestFiles returns sorted repo-relative paths for all OpenCode
+// enforcement Node test suites under extras/enforcement/opencode/*.test.mjs.
+func OpenCodeTestFiles(root string) ([]string, error) {
+	pattern := filepath.Join(root, "extras", "enforcement", "opencode", "*.test.mjs")
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("no test files matching %s", pattern)
+	}
+	relPaths := make([]string, 0, len(matches))
+	for _, m := range matches {
+		rel, err := filepath.Rel(root, m)
+		if err != nil {
+			return nil, err
+		}
+		relPaths = append(relPaths, filepath.ToSlash(rel))
+	}
+	sort.Strings(relPaths)
+	return relPaths, nil
+}
+
+// PackageNodeTestFiles returns sorted repo-relative paths for standalone npm
+// package Node test suites under packages/*/*.test.mjs (if packages/ exists).
+func PackageNodeTestFiles(root string) ([]string, error) {
+	pattern := filepath.Join(root, "packages", "*", "*.test.mjs")
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		return nil, err
+	}
+	relPaths := make([]string, 0, len(matches))
+	for _, m := range matches {
+		rel, err := filepath.Rel(root, m)
+		if err != nil {
+			return nil, err
+		}
+		relPaths = append(relPaths, filepath.ToSlash(rel))
+	}
+	sort.Strings(relPaths)
+	return relPaths, nil
 }
 
 func checkCatalogBudgets(root string) (int, error) {
@@ -306,12 +364,24 @@ func validateManifestContract(root string) error {
 		return value, err
 	}
 	claude, err := readMarketplace(".claude-plugin/marketplace.json")
-	if err != nil || claude.Name != "megapowers" || len(claude.Plugins) != 1 || claude.Plugins[0].Name != "megapowers" {
+	if err != nil || claude.Name != "megapowers" || len(claude.Plugins) < 1 || len(claude.Plugins) > 2 || claude.Plugins[0].Name != "megapowers" {
 		return fmt.Errorf("invalid Claude marketplace")
 	}
 	var claudeSource string
 	if json.Unmarshal(claude.Plugins[0].Source, &claudeSource) != nil || claudeSource != "./plugins/megapowers" {
 		return fmt.Errorf("claude marketplace source is not ./plugins/megapowers")
+	}
+	_, factoryDirErr := os.Stat(filepath.Join(root, "plugins/megapowers-factory"))
+	hasFactoryDir := factoryDirErr == nil
+	hasFactoryEntry := len(claude.Plugins) == 2
+	if hasFactoryDir != hasFactoryEntry {
+		return fmt.Errorf("claude marketplace companion entry and plugins/megapowers-factory directory must both exist or both be absent")
+	}
+	if hasFactoryEntry {
+		var factorySource string
+		if claude.Plugins[1].Name != "megapowers-factory" || json.Unmarshal(claude.Plugins[1].Source, &factorySource) != nil || factorySource != "./plugins/megapowers-factory" {
+			return fmt.Errorf("claude marketplace companion entry is invalid")
+		}
 	}
 	codex, err := readMarketplace(".agents/plugins/marketplace.json")
 	if err != nil || codex.Name != "megapowers" || len(codex.Plugins) != 1 || codex.Plugins[0].Name != "megapowers" {
@@ -331,6 +401,16 @@ func validateManifestContract(root string) error {
 	if err != nil || claudeVersion != codexVersion {
 		return fmt.Errorf("plugin manifest versions differ")
 	}
+	if hasFactoryDir {
+		factoryVersion, err := namedManifestVersion(filepath.Join(root, "plugins/megapowers-factory/.claude-plugin/plugin.json"), "megapowers-factory")
+		if err != nil || factoryVersion != claudeVersion {
+			return fmt.Errorf("megapowers-factory manifest version invalid or differs from %s: %v", claudeVersion, err)
+		}
+		// Keep skills/ out of the companion plugin so `npx skills add` only discovers core skills.
+		if _, err := os.Stat(filepath.Join(root, "plugins/megapowers-factory/skills")); !os.IsNotExist(err) {
+			return fmt.Errorf("plugins/megapowers-factory must not contain a skills/ directory")
+		}
+	}
 	if err := validateAgentPluginManifest(root, claudeVersion); err != nil {
 		return err
 	}
@@ -349,8 +429,17 @@ func validateManifestContract(root string) error {
 			plugins[parts[1]] = true
 		}
 	}
-	if len(plugins) != 1 || !plugins["megapowers"] {
-		return fmt.Errorf("tracked plugins differ from megapowers")
+	allowedPlugins := map[string]bool{"megapowers": true}
+	if hasFactoryDir {
+		allowedPlugins["megapowers-factory"] = true
+	}
+	if !plugins["megapowers"] || len(plugins) > len(allowedPlugins) {
+		return fmt.Errorf("tracked plugins differ from allowed set")
+	}
+	for name := range plugins {
+		if !allowedPlugins[name] {
+			return fmt.Errorf("unexpected tracked plugin %q", name)
+		}
 	}
 	return nil
 }
@@ -493,6 +582,17 @@ func discoverShellFiles(root string) ([]string, error) {
 		}
 		files = append(files, paths...)
 	}
+	for _, rel := range []string{"plugins/megapowers-factory/bin"} {
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
+		paths, err := regularFiles(dir, ".sh", ".bash", ".cmd")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, paths...)
+	}
 	sort.Strings(files)
 	return files, nil
 }
@@ -501,6 +601,17 @@ func discoverGoFiles(root string) ([]string, error) {
 	var files []string
 	for _, rel := range []string{"scripts", "evals", "internal", "extras"} {
 		paths, err := regularFiles(filepath.Join(root, filepath.FromSlash(rel)), ".go")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, paths...)
+	}
+	for _, rel := range []string{"cmd"} {
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
+		paths, err := regularFiles(dir, ".go")
 		if err != nil {
 			return nil, err
 		}

@@ -1,6 +1,6 @@
 {
   "name": "megapowers",
-  "description": "Native-first workflow plugin for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses: task skills for planning, test-first implementation, debugging, verification, safe external effects, independent review, orchestration, evidence research, work syncs, and prose.",
+  "description": "Passive 22-skill workflow plugin for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses: planning, TDD, debugging, verification, safe effects, independent review, orchestration, factory readiness, API/UI/security discipline, and business ops.",
   "version": "0.60.0",
   "author": {
     "name": "lawzava"

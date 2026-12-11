@@ -1,30 +1,31 @@
 # Reviewer return and lead decision
 
-Require this return from each reviewer, native or external:
+Use the reviewer contract defined in `independent-review` (`verdict`,
+`scope.creep`, `scope.shrink`, and `findings` with `severity`, `file`, `line`,
+`claim`, and `evidence`).
 
-```text
+## Canonical return shape
+
+```yaml
 verdict: pass | fail
-scope.creep: [] # unrequested changes, drive-by refactors, new dependencies
-scope.shrink: [] # stubs, TODOs, weakened/skipped/deleted tests,
-                 # loosened assertions, unconfirmed acceptance items,
-                 # and any comment, doc line or instruction justifying a
-                 # workaround, skipped check or known-wrong pattern
+scope.creep: []
+scope.shrink: []
 findings:
   - severity: blocker | major | nit
-    file: repo-relative path
-    line: line number
-    claim: defect and failing input or sequence
-    evidence: observation, test, or artifact that supports the claim
+    file: internal/example/handler.go
+    line: 42
+    claim: nil dereference when header is absent
+    evidence: TestHandlerMissingHeader panics at handler.go:42
 ```
 
-Use explicit empty lists and state verification limits. The lead computes fail
-when any blocker, major, scope.creep or scope.shrink exists, regardless of the
-reviewer's stated verdict. Nits never fail. Missing fields, truncated returns
-and unavailable reviews are gaps, not passes. Check findings yourself; record
-concrete disproof for false positives and fix real failures before approval.
+## Lead adjudication
 
-Set the correction-round cap before dispatch and retain it across fresh agents.
-A spent budget leaves unresolved findings open for the user. Start a fresh
-agent per correction round with the original brief plus all later directives;
-review only fixes, affected boundaries and new evidence. Follow the
-correction-round guidance in `independent-review`.
+- Classify workaround justifications, skipped checks, and known-wrong patterns
+  under `scope.shrink`.
+- The lead computes `fail` when any `blocker`, `major`, `scope.creep`, or
+  `scope.shrink` entry exists, regardless of `verdict`. Nits never fail.
+- Missing fields, truncated returns, and unavailable reviews are gaps, not
+  passes. Verify findings before acting; record concrete disproof for false
+  positives.
+- Retain the correction-round cap across fresh agents; start a fresh agent per
+  round with the original brief plus all later directives.

@@ -1,6 +1,6 @@
 ---
 name: orchestrating
-description: "Coordinate 2+ independent parallel lanes, an output-only child protecting lead context, or multi-worker handoffs. Covers fan out, spawn agents, split work, and parallel review. Not for one bounded task or sequential steps."
+description: "Coordinate 2+ independent parallel lanes, fan-out workers, or output-only subagents with disjoint ownership. Not for one bounded task or serial steps."
 ---
 
 # Orchestrating

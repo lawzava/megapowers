@@ -1,6 +1,6 @@
 ---
 name: work-sync
-description: "Synthesize live state into decision briefs, daily/weekly rollups, ops check-ins, or cross-channel syncs with owners, tradeoffs, and verified changes. Drafts never send. Not for external message drafting, deep research, or code specs."
+description: "Synthesize live state into decision briefs, daily/weekly rollups, or ops check-ins with owners and verified changes. Not for outbound drafts or specs."
 ---
 
 # Work Sync

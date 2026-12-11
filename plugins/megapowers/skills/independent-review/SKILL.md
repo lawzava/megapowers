@@ -1,6 +1,6 @@
 ---
 name: independent-review
-description: "Require an independent reviewer before merge on security, auth, billing, concurrency, migrations, or data integrity; tests are not approval. Load to prepare, dispatch, or adjudicate independent review. Not for routine self-checks."
+description: "Dispatch or adjudicate an independent review before merge on security, auth, billing, concurrency, migrations, or data integrity. Not for self-checks."
 ---
 
 # Independent Review

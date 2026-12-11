@@ -86,7 +86,7 @@ Before every task, a separate short OpenCode conversation reports its initial
 skill names and loaded instruction files as strict JSON, without using tools.
 The probe uses an empty sibling project so intentional fixture instructions do
 not contaminate the inventory check. Control must list exactly the built-ins
-`opencode` and `report`; treatment must also list all 14 shipped Megapowers
+`opencode` and `report`; treatment must also list all shipped Megapowers
 skills. Built-in display names `OpenCode` and `Report` normalize to those IDs.
 Any extra or missing skill, loaded instruction file, malformed inventory, or
 probe tool call stops the study. This checks reported context, not OS access.
@@ -420,7 +420,7 @@ The pack's skill names equal the shipped names, so preflight and activation
 checks behave as in the full arm. A loaded skill returns only the stub body.
 The `--allow-unsandboxed-pack-actors` warning above still applies.
 `TestDescriptionsOnlyPackLoadsAsPinnedPack` proves that a generated pack
-loads through this pinned-pack path with all 14 shipped names.
+loads through this pinned-pack path with all shipped names.
 
 ### Catalogs and sharding
 
