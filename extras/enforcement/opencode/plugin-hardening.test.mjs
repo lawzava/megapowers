@@ -360,3 +360,49 @@ test('F6: conflicting target paths across sibling containers are detected as con
     await dispose();
   }
 });
+
+test('V2 with non-string ctx.directory records edits and a later edit invalidates a passing gate', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newTempGitRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+  const { ctx, hooks } = mockCtx();
+  ctx.directory = { path: repo };
+  const dispose = await plugin.setup(ctx);
+  const before = hooks.get('tool.execute.before');
+  const after = hooks.get('tool.execute.after');
+  const file = join(repo, 'main.go');
+
+  await before({ id: 'e1', tool: 'edit', sessionID: 'ses_obj', messageID: 'm1', input: { file_path: file, new_string: 'x()' } });
+  await after({ id: 'e1', tool: 'edit', sessionID: 'ses_obj', messageID: 'm1' });
+  assert.deepEqual(tracker.get('ses_obj')?.modifiedCodeFiles, [file]);
+
+  await before({ id: 's1', tool: 'bash', sessionID: 'ses_obj', messageID: 'm2', input: { command: 'go test ./...' } });
+  await after({ id: 's1', tool: 'bash', sessionID: 'ses_obj', messageID: 'm2', output: { output: 'ok', metadata: { exit: 0 } } });
+  assert.equal(tracker.get('ses_obj').verificationFresh, true);
+
+  await before({ id: 'e2', tool: 'edit', sessionID: 'ses_obj', messageID: 'm3', input: { file_path: file, new_string: 'y()' } });
+  await after({ id: 'e2', tool: 'edit', sessionID: 'ses_obj', messageID: 'm3' });
+  const r = tracker.get('ses_obj');
+  assert.equal(r.verificationFresh, false);
+  assert.deepEqual(r.unverifiedCodeFiles, [file]);
+  assert.deepEqual(errors.filter((e) => /session receipt error/.test(e)), []);
+  await dispose();
+});
+
+test('V1 with non-string input.cwd records edits and a later edit invalidates a passing gate', async (t) => {
+  const errors = quietConsole(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker });
+  const cwd = { path: '/repo' };
+  await plugin['tool.execute.before']({ tool: 'edit', sessionID: 'v1o', callID: 'c1', cwd }, { args: { filePath: '/repo/x.py', newString: 'print(1)' } });
+  await plugin['tool.execute.after']({ tool: 'edit', sessionID: 'v1o', callID: 'c1', cwd }, { title: '', output: '', metadata: {} });
+  assert.deepEqual(tracker.get('v1o')?.modifiedCodeFiles, ['/repo/x.py']);
+  await plugin['tool.execute.before']({ tool: 'bash', sessionID: 'v1o', callID: 'c2', cwd }, { args: { command: 'pytest -q' } });
+  await plugin['tool.execute.after']({ tool: 'bash', sessionID: 'v1o', callID: 'c2', cwd }, { title: '', output: '3 passed', metadata: { exit: 0 } });
+  assert.equal(tracker.get('v1o').verificationFresh, true);
+  await plugin['tool.execute.before']({ tool: 'edit', sessionID: 'v1o', callID: 'c3', cwd }, { args: { filePath: '/repo/x.py', newString: 'print(2)' } });
+  await plugin['tool.execute.after']({ tool: 'edit', sessionID: 'v1o', callID: 'c3', cwd }, { title: '', output: '', metadata: {} });
+  assert.equal(tracker.get('v1o').verificationFresh, false);
+  assert.deepEqual(errors.filter((e) => /session receipt error/.test(e)), []);
+});
