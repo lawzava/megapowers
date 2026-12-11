@@ -1,6 +1,6 @@
 {
   "name": "megapowers",
-  "version": "0.61.0",
+  "version": "0.61.1",
   "description": "Passive 22-skill workflow plugin for Claude Code, Codex, and Agent Skills harnesses: engineering, software factory readiness, verification, safe effects, independent review, and zero-shell business ops.",
   "author": {
     "name": "lawzava"

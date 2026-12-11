@@ -5,6 +5,36 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## 0.61.1 - 2026-12-11
+
+### Added
+
+- **Antigravity (`agy`) Tier 2 enforcement (`--harness antigravity` / `agy`):**
+  native camelCase protojson protocol adapter in `internal/enforce` covering
+  `SessionStart` (`injectSteps`), `PreToolUse` (`allow`/`ask`/`deny` for shell
+  guards and edit `bar-guard`), `PostToolUse` (canonical-repo-scoped session
+  receipts verified from completed transcript step headers with logical and
+  physical directory tracking), and `Stop` (`continue` in `block` mode,
+  non-blocking `{}` in `ask`/`advisory`).
+- **Antigravity setup, diagnostics, and readiness:** `megapowers init`
+  auto-detects `~/.gemini/config` and idempotently merges a `"megapowers"`
+  entry into `~/.gemini/config/hooks.json` without disturbing existing hooks,
+  `enabled: false`, or symlinks; `megapowers doctor` and `megapowers ready`
+  validate flat vs. grouped hook shapes, regex matchers across `run_command`
+  and all 5 edit/write tools, and regular executable binaries.
+
+### Fixed
+
+- **Monorepo linter discovery in `megapowers ready`:** detects root
+  `eslint.config.*` variants and bounded depth-2 package linter configs
+  (`.golangci.yml`, `eslint.config.*`, `.eslintrc.*`, `biome.json*`,
+  `ruff.toml`, `clippy.toml`) while skipping hidden/cache/vendor directories
+  and dangling symlinks.
+- **Local OpenCode plugin detection in `megapowers doctor` and `ready`:**
+  recognizes auto-loaded local plugin wrapper packages under
+  `~/.config/opencode/plugins/` with valid `package.json` entrypoints and
+  resolvable enforcement imports, keeping malformed `opencode.json` parity.
+
 ## 0.61.0 - 2026-12-11
 
 ### Added

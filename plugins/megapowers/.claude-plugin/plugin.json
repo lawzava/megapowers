@@ -1,7 +1,7 @@
 {
   "name": "megapowers",
   "description": "Passive 22-skill workflow plugin for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses: planning, TDD, debugging, verification, safe effects, independent review, orchestration, factory readiness, API/UI/security discipline, and business ops.",
-  "version": "0.61.0",
+  "version": "0.61.1",
   "author": {
     "name": "lawzava"
   },

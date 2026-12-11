@@ -4,7 +4,7 @@
 class Megapowers < Formula
   desc "Unified software factory CLI and enforcement companion for coding agents"
   homepage "https://github.com/lawzava/megapowers"
-  version "0.61.0"
+  version "0.61.1"
   license "MIT"
 
   on_macos do

@@ -1,6 +1,6 @@
 {
   "name": "opencode-megapowers",
-  "version": "0.61.0",
+  "version": "0.61.1",
   "description": "Standalone OpenCode V2 plugin for Megapowers: enforcement guards, bar-guard, session receipts, runaway loop protection, compaction anchor, and skill-catalog registration.",
   "license": "MIT",
   "type": "module",
