@@ -115,7 +115,7 @@ func TestDocsContract(t *testing.T) {
 	root := repoRoot(t)
 	for _, rel := range []string{
 		"README.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md",
-		"docs/advanced/independent-review.md", "docs/advanced/evals.md",
+		"docs/launch-checklist.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md",
 		"plugins/megapowers/README.md", "evals/README.md", "evals/RESULTS.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, rel)); err != nil {
@@ -127,7 +127,7 @@ func TestDocsContract(t *testing.T) {
 			t.Errorf("obsolete surface remains: %s", rel)
 		}
 	}
-	active := []string{"README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md", "plugins/megapowers/README.md", "evals/README.md"}
+	active := []string{"README.md", "SECURITY.md", "CONTRIBUTING.md", "docs/install.md", "docs/orchestration.md", "docs/harness-support.md", "docs/launch-checklist.md", "docs/advanced/independent-review.md", "docs/advanced/evals.md", "plugins/megapowers/README.md", "evals/README.md"}
 	for _, rel := range active {
 		body := read(t, root, rel)
 		for _, removed := range []string{"models.toml", "delegates.toml", "model catalog", "mega-orchestration", "mega-guardrails"} {
@@ -135,7 +135,7 @@ func TestDocsContract(t *testing.T) {
 		}
 	}
 	readme := read(t, root, "README.md")
-	for _, marker := range []string{"exactly one plugin", "Claude Code and Codex", "installed-plugin A/B", "skills/catalog.json"} {
+	for _, marker := range []string{"Claude Code and Codex", "passive core plugin", "optional Claude Code companion plugin", "megapowers-factory", "megapowers ready", "installed-plugin A/B", "skills/catalog.json"} {
 		requireContains(t, readme, marker, "README")
 	}
 	evalsReadme := read(t, root, "evals/README.md")

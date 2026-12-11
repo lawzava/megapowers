@@ -9,11 +9,55 @@ semver.
 
 ### Added
 
+- **Unified Go CLI (`cmd/megapowers`) and packaging (`packages/cli`,
+  `packaging/homebrew/megapowers.rb`, `scripts/build-release-artifacts.sh`):**
+  single-binary `init`, `doctor`, `enforce` (Claude Code, Codex CLI, Cursor
+  native protocol), `scopecheck`, `blueprint`, and `ready` (8-pillar A to F
+  factory readiness scorecard).
+- **Optional Claude Code companion (`plugins/megapowers-factory`):**
+  graceful binary-bootstrapping hooks, 5 slash commands (`/ready`, `/factory`,
+  `/verify`, `/sync`, `/review`), and a read-only `verifier` subagent, while
+  keeping core `plugins/megapowers` 100% passive and code-free.
+- **Standalone OpenCode V2 plugin (`packages/opencode-megapowers`):**
+  zero-dependency ESM plugin with shell/bypass guards, bar-guard, session
+  receipts, runaway loop protection, compaction anchor, and auto skill-catalog
+  registration.
+- **8 new experimental skills** in `plugins/megapowers/skills/`:
+  - Software factory and engineering: `repo-readiness`, `entropy-garden`,
+    `api-and-data-contracts`, `ui-and-visual-build`, `security-and-release`.
+  - Universal zero-shell business ops: `decision-and-strategy`,
+    `meeting-and-stakeholder-ops`, `incident-and-triage`.
+- **Enforcement hardening and parity:** 74-case Go/OpenCode golden parity
+  corpus, session-scoped verification receipts with pre-execution-only baseline
+  trust, hook/signing bypass-flag and foreground-`sleep` guards, recursive
+  submodule `scopecheck`, and `blueprint.json` risk-tier classifier.
+- `docs/launch-checklist.md`: manual release, directory submission, and live
+  benchmark checklist.
 - `design-and-plan` names the verification oracle before coding, with a
   temporary paired-change lint gate for dual-path migrations.
 - `verify-and-finish` PR body guide leads with automated verification proof,
   then the 2 to 5 load-bearing items that need human review.
-- Root `blueprint.json` and `.archlint.json` for local delivery tooling.
+- Root `blueprint.json`, `.archlint.json`, and centralized `extras/brand.json`.
+
+### Changed
+
+- Tightened all 14 existing skill descriptions to 145 to 154 characters (22
+  skills total 3,289 description characters / 3,664 name+description characters
+  / ~983 always-on Claude Code `2.1.332` `plugin details` tokens vs ~891 on
+  `main` `46bddf8`, with 0 lexical overlaps >= 0.15 Jaccard; see
+  [Context Cost](./README.md#context-cost) for counting methods, reproduction
+  commands, and the runtime 3-line `additionalContext` anchor emitted by `megapowers-factory`
+  `SessionStart`/`PostCompact` hooks), restructured `autonomous-run` and
+  `safe-effects`, and moved maintainer-only eval/source notes out of
+  `writing-agent-instructions/references/skills.md` into
+  `extras/skills/writing-agent-instructions/references/maintainer-evals.md`.
+- Rewrote `README.md`, `docs/install.md`, `docs/orchestration.md`, and
+  `docs/harness-support.md` around the two-tier architecture, 30-second
+  `megapowers ready` demo, 22-skill catalog, and reproducible Context Cost
+  measurements.
+- Canonical `scripts/validate.sh` now runs all OpenCode enforcement Node suites,
+  package Node tests, and strict Claude validation for both `megapowers` and
+  `megapowers-factory`.
 
 ## 0.60.0 - 2026-12-01
 

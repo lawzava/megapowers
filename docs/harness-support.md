@@ -104,12 +104,20 @@ what exists and what is authorized.
 The plugin ships no executable code. Optional doctor and setup guidance live
 in repository-only [extras](../extras/README.md), outside installed skills.
 
-The plugin supplies no destructive-command guard, completion gate, effect
-gate, or git discard gate. Harness permissions and OS controls remain the
-enforcement boundary; `verify-and-finish` and `safe-effects` supply guidance.
-Opt-in deterministic enforcement companions for Claude Code hooks, Codex
-`hooks.json`, and OpenCode V2 live separately under repository-only
-`extras/enforcement/`, outside the shipped plugin.
+The passive core plugin (`plugins/megapowers`) supplies no destructive-command
+guard, completion gate, effect gate, or git discard gate. Harness permissions
+and OS controls remain the enforcement boundary; `verify-and-finish` and
+`safe-effects` supply guidance. Opt-in Tier 2 deterministic enforcement ships
+separately outside `plugins/megapowers/`:
+
+- Unified Go CLI (`cmd/megapowers` / `packages/cli` / Homebrew) with `init`,
+  `doctor`, `enforce` (Claude Code, Codex CLI, and Cursor native protocol),
+  `scopecheck`, `blueprint`, and `ready`.
+- Optional Claude Code companion plugin (`plugins/megapowers-factory`) with
+  graceful hook delegation, slash commands (`/ready`, `/factory`, `/verify`,
+  `/sync`, `/review`), and a read-only `verifier` subagent.
+- Standalone OpenCode V2 plugin (`packages/opencode-megapowers`) and
+  repository-only adapters in `extras/enforcement/`.
 
 ## Freshness policy
 
