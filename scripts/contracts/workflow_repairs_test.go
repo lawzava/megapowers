@@ -38,6 +38,9 @@ var requiredSkillFacts = map[string][]string{
 		// an agent workspace was reported closed while it stayed open.
 		"uses as its working directory", "cannot establish", "agent workspaces",
 		"state back from the harness", "means left, not removed",
+		// 2026-12-11: corrections without a project ledger go to a local inbox,
+		// not to shared tracked instruction prose.
+		"references/correction-inbox.md", "never silently", "never auto-loaded",
 	},
 	"decision-and-strategy": {
 		"two-way door", "one-way door", "reversal cost", "references/decision-memo.md",
@@ -236,6 +239,22 @@ func TestSkillRequiredFacts(t *testing.T) {
 	style := read(t, root, "extras/output-styles/megapowers.md")
 	for _, needle := range forbiddenEverywhere {
 		requireAbsent(t, style, needle, "output style")
+	}
+}
+
+// The correction inbox must stay local, private, bounded, redacted and out of
+// prompts, with a human promotion path to a preference or a tested check.
+func TestCloseOffCorrectionInbox(t *testing.T) {
+	root := repoRoot(t)
+	text := normalized(read(t, root, "plugins/megapowers/skills/close-off/references/correction-inbox.md"))
+	for _, fact := range []string{
+		"git check-ignore", "$xdg_state_home/megapowers/corrections.jsonl",
+		"0600", "0700", "append", "30 entries", "30 days", "at most 29 remain",
+		"not a symbolic link", "ls-files --error-unmatch", "credentials",
+		"one line per mistake class", "[redacted]", "cookies", "oauth callback urls",
+		"never auto-loaded", "20 lines", "regression test", "replay",
+	} {
+		requireContains(t, text, fact, "correction inbox reference")
 	}
 }
 

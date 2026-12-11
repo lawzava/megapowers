@@ -11,27 +11,33 @@ the current session. Report readiness only.
 ## 1. Confirm the task is complete
 
 Apply `verify-and-finish` to the session's task.
-If in-scope work remains, do it, then run `verify-and-finish` again. An item you
-left deferred or skipped that is inside the user's request is in-scope work.
-Recheck its premise with one command. Then do it, or ask the user with the
-question tool, or in the reply if it is unavailable. Never report ready while
-it is open. If something blocks, report the exact blocker and what it needs,
-skip steps 2 to 4, and never say the session is ready.
+If in-scope work remains, do it, then run `verify-and-finish` again. A deferred
+or skipped item inside the user's request is in-scope work.
+Recheck its premise with one command, then do it or ask the user (question
+tool, else the reply). Never report ready while it is open. If something
+blocks, report the exact blocker and what it needs, skip steps 2 to 4, and
+never say the session is ready.
 
 ## 2. Record the learnings
 
-Write durable lessons this session taught into the project's learning surface
-(instruction files, learning log, or native memory), using the narrowest target
-and direct observations rather than unverified history (following
-`writing-agent-instructions` evidence rules). Invoking `close-off` grants scoped
-approval for those lesson entries only (not commits, pushes, or standalone
-memory rewrites). Revalidate changeable facts. If no durable lesson or surface
-exists, skip this step and say so.
+Write durable lessons into the learning surface the project designates (such
+as `lessons.jsonl`, a lessons section, or native memory), using the narrowest
+target and direct observations (`writing-agent-instructions` evidence rules).
+Revalidate changeable facts.
+
+Without such a surface, after a complex session or a user correction
+("remember this", repeated friction), append one redacted entry per mistake
+class to the [correction inbox](references/correction-inbox.md), which is never
+auto-loaded. Edit other shared tracked instruction files only on request,
+never silently.
+
+`close-off` grants scoped approval for those entries only (not commits, pushes,
+or standalone memory rewrites). With no durable lesson, skip this step and say so.
 
 ## 3. Clean up what this session created
 
 Remove only items this session created and recorded at creation (PID, ID, or
-path). Before signalling a PID, confirm it is still the process this session started. Targets:
+path). Before signalling a PID, confirm it is still this session's process. Targets:
 
 - background processes, shells, local servers, and daemons;
 - subagents, orchestrator sessions, and agent workspaces it started;
@@ -49,7 +55,7 @@ with its reason.
 
 ## 4. Close
 
-Report: completion evidence, lessons written and where (or skipped), items
-removed, and items left with reasons. End with the standalone line
-`It's ready for archiving.` unless the user's own harness rules specify a
-different closing phrase.
+Report: completion evidence, lessons written and where (or skipped), inbox
+entries added, items removed, and items left with reasons. End
+with the standalone line `It's ready for archiving.` unless the user's harness
+rules set another closing phrase.
