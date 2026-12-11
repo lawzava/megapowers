@@ -19,23 +19,17 @@ not installed plugin content.
 
 ## Claude Code
 
-> **Pre-release note:** The `release` branch currently points to `v0.60.0`
-> (14 skills, before `megapowers-factory`). To try the 22-skill checkout and
-> `megapowers-factory` now, launch with:
-> `claude --plugin-dir plugins/megapowers --plugin-dir plugins/megapowers-factory`
-
-Post-release marketplace install of the passive core plugin (`megapowers`,
-22 skills, zero code):
+Install the passive core plugin (`megapowers`, 22 skills, zero code) from the
+attested `release` branch:
 
 ```bash
 claude plugin marketplace add lawzava/megapowers@release
 claude plugin install megapowers@megapowers
 ```
 
-Optional (post-release): install the active software-factory companion
-(`megapowers-factory`, which depends on `megapowers`) for deterministic hooks,
-`/ready`, `/factory`, `/verify`, `/sync`, `/review`, and the read-only
-`verifier` subagent:
+Optional: install the active software-factory companion (`megapowers-factory`,
+which depends on `megapowers`) for deterministic hooks, `/ready`, `/factory`,
+`/verify`, `/sync`, `/review`, and the read-only `verifier` subagent:
 
 ```bash
 claude plugin install megapowers-factory@megapowers
@@ -86,11 +80,9 @@ install commands. For a local user-only install, use `--scope local`.
 
 ## Codex
 
-> **Pre-release note:** The `release` branch currently serves `v0.60.0` (14
-> skills). To try the 22-skill checkout today, use the local `CODEX_HOME`
-> commands in [Developing this repository](#developing-this-repository).
-
-Post-release marketplace install (tracks the attested `release` branch):
+Install from the marketplace (tracks the attested `release` branch; see
+[Developing this repository](#developing-this-repository) for isolated
+`CODEX_HOME` testing):
 
 ```bash
 codex plugin marketplace add lawzava/megapowers --ref release

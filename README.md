@@ -127,26 +127,21 @@ Add Tier 2 enforcement when you want deterministic local checks:
 
 ## Install
 
-> **Pre-release note:** The `release` branch currently points to `v0.60.0`
-> (`7783537`, 14 skills, before `megapowers-factory`). Use the **try from this
-> checkout** commands below for the 22-skill catalog and `megapowers-factory`
-> until the next release tag is attested and published.
-
 ### Claude Code
 
-Try the current checkout directly (no global config edits):
-
-```bash
-claude --plugin-dir plugins/megapowers --plugin-dir plugins/megapowers-factory
-```
-
-Post-release marketplace install (tracks the attested `release` branch):
+Install from the marketplace (tracks the attested `release` branch):
 
 ```bash
 claude plugin marketplace add lawzava/megapowers@release
 claude plugin install megapowers@megapowers
 # Optional Claude Code companion (depends on megapowers):
 claude plugin install megapowers-factory@megapowers
+```
+
+Or try directly from a checkout (no global config edits):
+
+```bash
+claude --plugin-dir plugins/megapowers --plugin-dir plugins/megapowers-factory
 ```
 
 Bootstrap the enforcement binary for `megapowers-factory`:
@@ -168,9 +163,9 @@ Bootstrap the enforcement binary for `megapowers-factory`:
 
 ### Codex
 
-Try the current checkout in an isolated `CODEX_HOME` (see
-[docs/install.md](./docs/install.md#developing-this-repository)), or install
-the published release branch:
+Install from the marketplace (tracks the attested `release` branch; see
+[docs/install.md](./docs/install.md#developing-this-repository) for isolated
+checkout testing):
 
 ```bash
 codex plugin marketplace add lawzava/megapowers --ref release

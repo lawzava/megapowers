@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/lawzava/megapowers/internal/brand"
@@ -129,7 +130,8 @@ func runBuildCLIRelease(ctx context.Context, args []string, stdout, stderr io.Wr
 
 	formulaRaw, err := os.ReadFile(filepath.Join("packaging", "homebrew", b.CLI+".rb"))
 	if err == nil {
-		rendered := strings.ReplaceAll(string(formulaRaw), `version "0.60.0"`, fmt.Sprintf(`version "%s"`, ver))
+		versionRe := regexp.MustCompile(`(?m)^(\s*version\s+)"[^"]+"`)
+		rendered := versionRe.ReplaceAllString(string(formulaRaw), fmt.Sprintf(`${1}"%s"`, ver))
 		for placeholder, sum := range shaMap {
 			rendered = strings.ReplaceAll(rendered, placeholder, sum)
 		}

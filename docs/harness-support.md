@@ -1,7 +1,7 @@
 # Harness support
 
-Last reviewed: 2026-11-08 (UTC), against Claude Code 2.1.296 and Codex
-0.162.1.
+Last reviewed: 2026-12-11 (UTC), against Claude Code 2.1.332 and Codex
+0.172.0.
 
 Current stable Claude Code and Codex remain the tested plugin install targets.
 The harness-neutral skills and their supporting files may be copied into other
@@ -146,23 +146,23 @@ authorize automatic policy adoption. Keep claims uncertain until tested.
 [
   {
     "source": "https://code.claude.com/docs/en/skills",
-    "reviewed": "2026-11-08",
+    "reviewed": "2026-12-11",
     "cli": "claude",
-    "version": "2.1.296",
+    "version": "2.1.332",
     "oracle": ["scripts/validate.sh", "evals/studies/trigger-recall/policy_test.go"]
   },
   {
     "source": "https://code.claude.com/docs/en/output-styles",
-    "reviewed": "2026-11-08",
+    "reviewed": "2026-12-11",
     "cli": "claude",
-    "version": "2.1.296",
+    "version": "2.1.332",
     "oracle": ["scripts/validate.sh", "extras/output-styles/megapowers.md"]
   },
   {
     "source": "https://learn.chatgpt.com/docs/build-skills",
-    "reviewed": "2026-11-08",
+    "reviewed": "2026-12-11",
     "cli": "codex",
-    "version": "0.162.1",
+    "version": "0.172.0",
     "oracle": ["scripts/codex-install-smoke.sh", "evals/studies/trigger-recall/policy_test.go"]
   }
 ]
