@@ -1,6 +1,6 @@
 ---
 name: close-off
-description: "Use only when the user explicitly asks to close off the session: confirm completion, record learnings, and clean up what the session started. Covers close off, close out, end-of-session cleanup, and wrap up."
+description: "Use only when the user explicitly asks to close off, close out, or wrap up a session: verify completion, record learnings, and clean up session artifacts."
 ---
 
 # Close Off
@@ -50,7 +50,6 @@ with its reason.
 ## 4. Close
 
 Report: completion evidence, lessons written and where (or skipped), items
-removed, items left with reasons. End the reply with exactly this line
-and nothing after it:
-
-It's ready for archiving.
+removed, and items left with reasons. End with the standalone line
+`It's ready for archiving.` unless the user's own harness rules specify a
+different closing phrase.

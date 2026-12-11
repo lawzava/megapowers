@@ -1,6 +1,14 @@
 {
   "skills": [
     {
+      "name": "api-and-data-contracts",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/contract-checklist.md"
+      ]
+    },
+    {
       "name": "autonomous-run",
       "version": "0.60.0",
       "files": [
@@ -18,6 +26,14 @@
       ]
     },
     {
+      "name": "decision-and-strategy",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/decision-memo.md"
+      ]
+    },
+    {
       "name": "design-and-plan",
       "version": "0.60.0",
       "files": [
@@ -26,6 +42,14 @@
         "references/migrations.md",
         "references/openspec.md",
         "references/task-contracts.md"
+      ]
+    },
+    {
+      "name": "entropy-garden",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/playbook.md"
       ]
     },
     {
@@ -52,12 +76,28 @@
       ]
     },
     {
+      "name": "incident-and-triage",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/incident-templates.md"
+      ]
+    },
+    {
       "name": "independent-review",
       "version": "0.60.0",
       "files": [
         "SKILL.md",
         "references/correction-rounds.md",
         "references/large-diffs.md"
+      ]
+    },
+    {
+      "name": "meeting-and-stakeholder-ops",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/meeting-templates.md"
       ]
     },
     {
@@ -72,10 +112,26 @@
       ]
     },
     {
+      "name": "repo-readiness",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/scorecard.md"
+      ]
+    },
+    {
       "name": "safe-effects",
       "version": "0.60.0",
       "files": [
         "SKILL.md"
+      ]
+    },
+    {
+      "name": "security-and-release",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/release-checklist.md"
       ]
     },
     {
@@ -94,6 +150,14 @@
         "references/go.md",
         "references/python.md",
         "references/typescript.md"
+      ]
+    },
+    {
+      "name": "ui-and-visual-build",
+      "version": "0.60.0",
+      "files": [
+        "SKILL.md",
+        "references/ui-checklist.md"
       ]
     },
     {

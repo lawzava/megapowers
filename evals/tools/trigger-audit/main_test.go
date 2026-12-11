@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"testing"
 )
 
@@ -39,18 +42,47 @@ func TestAuditCatalogDetectsTruncationAndOverlap(t *testing.T) {
 }
 
 func TestAuditLiveMegapowersCatalogIsClean(t *testing.T) {
-	rep, err := auditCatalog(filepath.Join("..", "..", "..", "plugins", "megapowers", "skills"), 0.25)
+	skillsDir := filepath.Join("..", "..", "..", "plugins", "megapowers", "skills")
+	rep, err := auditCatalog(skillsDir, 0.25)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.TotalSkills != 14 {
-		t.Fatalf("total skills = %d, want 14", rep.TotalSkills)
+	raw, err := os.ReadFile(filepath.Join(skillsDir, "catalog.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Skills []struct {
+			Name string `json:"name"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	wantNames := make([]string, 0, len(catalog.Skills))
+	for _, s := range catalog.Skills {
+		wantNames = append(wantNames, s.Name)
+	}
+	sort.Strings(wantNames)
+	gotNames := make([]string, 0, len(rep.Skills))
+	for _, s := range rep.Skills {
+		gotNames = append(gotNames, s.Name)
+		if s.DescChars < 135 || s.DescChars > 165 {
+			t.Errorf("skill %s desc_chars = %d, want 135..165", s.Name, s.DescChars)
+		}
+	}
+	sort.Strings(gotNames)
+	if !reflect.DeepEqual(gotNames, wantNames) {
+		t.Fatalf("discovered skills = %v, want catalog %v", gotNames, wantNames)
 	}
 	if rep.Over250Count != 0 {
 		t.Fatalf("over 250 chars = %d, want 0", rep.Over250Count)
 	}
 	if len(rep.MissingBound) != 0 {
 		t.Fatalf("missing boundaries = %v", rep.MissingBound)
+	}
+	if len(rep.Overlaps) != 0 {
+		t.Fatalf("overlaps above 0.25 = %+v", rep.Overlaps)
 	}
 }
 

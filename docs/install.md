@@ -97,7 +97,7 @@ supporting files, not the repository-only Claude Code output style. The
 - **Agent Plugins 1.0:** `plugins/megapowers/plugin.json` follows the closed
   [Agent Plugins 1.0 schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
   alongside `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`.
-- **`skills.sh` (`npx skills add`):** only the 14 shipped skills under
+- **`skills.sh` (`npx skills add`):** only the shipped skills under
   `plugins/megapowers/skills/` use `SKILL.md` (repository-only guides in
   `extras/skills/` use `GUIDE.md`), so `npx skills add lawzava/megapowers`
   discovers the shipped catalog cleanly.

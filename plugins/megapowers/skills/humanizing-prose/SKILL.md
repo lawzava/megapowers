@@ -1,6 +1,6 @@
 ---
 name: humanizing-prose
-description: "Draft or edit human-facing prose for clarity, attribution, and the user's voice (no AI slop or em dashes). Load for announcements, posts, emails, Slack, Linear/Jira comments, or docs. Not for ordinary assistant replies or PR verification bodies."
+description: "Draft or edit human-facing prose for clarity, attribution, and the user's voice (announcements, emails, Slack, posts). Not for assistant replies or PRs."
 ---
 
 # Humanizing Prose

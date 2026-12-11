@@ -1,15 +1,19 @@
 ---
 name: autonomous-run
-description: "Use when an approved goal must run unattended across steps, milestones, context resets, or sessions: overnight runs, resuming goals, or babysitting a PR through CI and review until merge-ready. Not for one bounded task."
+description: "Run an approved multi-step goal unattended across milestones, resets, or PR babysitting until merge-ready. Not for one bounded task or interactive edits."
 ---
 
 # Autonomous Run
+
+## Authority and native state
 
 Use only for an approved goal. Compaction does not revoke authority. Native
 goals own creation, status, budget and continuation; checkpoints cannot
 transfer or change native goal state. Use `orchestrating` and
 `independent-review` for native workers and reviewers. Without native
 scheduling, checkpoints support manual continuation, not unattended execution.
+
+## Checkpoints and reconciliation
 
 Follow the [run state procedure](references/run-state.md) for
 `.megapowers/run/<id>/`: `charter.md`, `checkpoint.md`, append-only
@@ -21,6 +25,8 @@ claims, not authority. On resume, reconcile checkout, instructions,
 native goal, journal, runtime and external state; stop affected work on gaps
 or mismatches.
 
+## Execution loop and escalation
+
 When unblocked work remains, act instead of a summary that
 announces the next step, an offer, or a decision list that
 blocks nothing. Put status notes beside the next tool call. Before asking,
@@ -29,6 +35,8 @@ and the charter. Journal autonomous choices with risk and reversal cost.
 Report waiting decisions and choices made with the journal, riskiest first;
 use the [return briefing](references/run-state.md). After two or three automatic continuations
 on one item, record it as blocked and stop that item.
+
+## Watching and completion
 
 Use one blocking watcher or native scheduler. Check human-paced channels at
 most every five minutes; report nothing unchanged. Finish only after every

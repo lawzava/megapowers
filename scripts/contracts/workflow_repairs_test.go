@@ -14,6 +14,9 @@ import (
 // rewrite that keeps the meaning does not break them. They protect behavior
 // (a linked reference, a stop rule, a named artifact), not phrasing.
 var requiredSkillFacts = map[string][]string{
+	"api-and-data-contracts": {
+		"error taxonomy", "idempotency", "additive changes", "references/contract-checklist.md",
+	},
 	"autonomous-run": {
 		"already reachable", "blocking watcher", ".git/info/exclude",
 		"compaction does not revoke",
@@ -36,6 +39,9 @@ var requiredSkillFacts = map[string][]string{
 		"uses as its working directory", "cannot establish", "agent workspaces",
 		"state back from the harness", "means left, not removed",
 	},
+	"decision-and-strategy": {
+		"two-way door", "one-way door", "reversal cost", "references/decision-memo.md",
+	},
 	"design-and-plan": {
 		"acceptance oracle",
 		"requirement id",
@@ -54,6 +60,9 @@ var requiredSkillFacts = map[string][]string{
 	"grill-me": {
 		"\"yes\" accepts the recommendation",
 	},
+	"entropy-garden": {
+		"zero live callers", "baseline shrinkage", "references/playbook.md",
+	},
 	"evidence-research": {
 		"git log -s",
 		"its own intent",
@@ -63,6 +72,9 @@ var requiredSkillFacts = map[string][]string{
 		"their own voice", "without bold labels",
 		"separate communication or output style",
 		"every recommendation",
+	},
+	"incident-and-triage": {
+		"sev-1", "blast radius", "reversible mitigation", "blameless postmortem", "references/incident-templates.md",
 	},
 	"independent-review": {
 		"another model",
@@ -82,6 +94,9 @@ var requiredSkillFacts = map[string][]string{
 		"at most once per server",
 		"user action",
 	},
+	"meeting-and-stakeholder-ops": {
+		"timeboxed decision items", "single named owner", "read-only", "references/meeting-templates.md",
+	},
 	"megapowers-doctor": {
 		"extras/scripts/megapowers-doctor/doctor.go",
 		"doctor",
@@ -100,9 +115,15 @@ var requiredSkillFacts = map[string][]string{
 		"check its evidence before using it",
 		"prerequisites have passed",
 	},
+	"repo-readiness": {
+		"8 pillars", "a-f grade", "under 100 lines", "references/scorecard.md",
+	},
 	"safe-effects": {
 		"under the user's name", "tools and access this session exposes", "never borrow another tool's saved login", "i allow", "say whether it is authorized",
 		"paid batch",
+	},
+	"security-and-release": {
+		"fail closed", "supply chain", "rollback procedure", "references/release-checklist.md",
 	},
 	"systematic-debugging": {
 		"quota",
@@ -121,6 +142,9 @@ var requiredSkillFacts = map[string][]string{
 		"do not add production apis only for tests",
 		"side-channel",
 		"never from a recomputation",
+	},
+	"ui-and-visual-build": {
+		"existing design system", "one clear primary cta", "accessibility", "references/ui-checklist.md",
 	},
 	"upgrading-megapowers": {
 		"references/channels.md",

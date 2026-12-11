@@ -17,7 +17,7 @@ orchestration daemon, or vendor choice.
   instructions (including current-session retrospectives and memory hygiene).
   `skills/catalog.json` records whether each skill is stable or experimental,
   since portable skill frontmatter has no field for that.
-- `skills/index.json`: the OpenCode HTTP catalog for all 14 skills and their files.
+- `skills/index.json`: the OpenCode HTTP catalog for all shipped skills and their files.
 - `plugin.json` (Agent Plugins 1.0), `.claude-plugin/plugin.json`, and
   `.codex-plugin/plugin.json`: plugin metadata for each harness.
 
