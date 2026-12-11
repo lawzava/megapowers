@@ -161,9 +161,12 @@ supporting files, not the repository-only Claude Code output style. The
   [packages/opencode-megapowers/README.md](../packages/opencode-megapowers/README.md)
   for checkout-local plugin registration with shell/bypass guards, bar-guard,
   session receipts, runaway loop protection, and compaction anchoring.
-- **Antigravity (`agy`):** register `plugins/megapowers/skills/` as a local
-  skill source or install via `npx skills add lawzava/megapowers`. Configure
-  local hooks or subagent bindings outside the passive plugin.
+- **Antigravity (`agy`):** install the passive 22-skill core with
+  `agy plugin install ./plugins/megapowers` (or `npx skills add lawzava/megapowers`).
+  Add optional Tier 2 enforcement hooks via
+  `~/.config/megapowers/bin/megapowers init --harness antigravity` (merges a
+  `"megapowers"` entry into `~/.gemini/config/hooks.json` without disturbing
+  existing hooks; use `--mode block` to enable blocking `Stop` verification).
 - **Optional deterministic enforcement:** the shipped core plugin stays 100%
   passive and code-free. Opt-in hooks and adapters live in `cmd/megapowers`,
   `plugins/megapowers-factory`, `packages/opencode-megapowers`, and

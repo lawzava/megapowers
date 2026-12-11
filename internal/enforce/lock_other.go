@@ -22,6 +22,10 @@ func openNoFollow(string, int, os.FileMode) (*os.File, error) {
 	return nil, errReceiptsUnsupportedPlatform
 }
 
+func openNonBlockNoFollow(string) (*os.File, error) {
+	return nil, errReceiptsUnsupportedPlatform
+}
+
 func checkOwnedPrivate(os.FileInfo) error {
 	return errReceiptsUnsupportedPlatform
 }

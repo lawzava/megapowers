@@ -6,7 +6,7 @@
 
 <p align="center">
   Turn coding and business agents into a disciplined software factory.<br>
-  One 100% passive core plugin (22 skills for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses) plus opt-in deterministic enforcement for Claude Code, Codex, OpenCode, and Cursor.
+  One 100% passive core plugin (22 skills for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses) plus opt-in deterministic enforcement for Claude Code, Codex, OpenCode, Cursor, and Antigravity.
 </p>
 
 <p align="center">
@@ -82,7 +82,7 @@ toolchain.
 | Layer | Package | What it installs | Runtime needed |
 |---|---|---|---|
 | **Tier 1 (Passive Core)** | `plugins/megapowers` | 22 skills (145 to 154 char descriptions), `catalog.json`, OpenCode `index.json`, Claude/Codex/Agent Plugins 1.0 manifests. No code, hooks, or MCPs. | None |
-| **Tier 2 (Unified CLI)** | `cmd/megapowers` (`packages/cli`, Homebrew) | Single binary: `init`, `doctor`, `enforce` (Claude Code, Codex, Cursor), `scopecheck`, `blueprint`, `ready`. | Single native binary |
+| **Tier 2 (Unified CLI)** | `cmd/megapowers` (`packages/cli`, Homebrew) | Single binary: `init`, `doctor`, `enforce` (Claude Code, Codex, Cursor, Antigravity), `scopecheck`, `blueprint`, `ready`. | Single native binary |
 | **Tier 2 (Claude Companion)** | `plugins/megapowers-factory` | Graceful hooks (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`, `PostCompact`), 5 slash commands (`/ready`, `/factory`, `/verify`, `/sync`, `/review`), and read-only `verifier` subagent. | Optional `megapowers` binary |
 | **Tier 2 (OpenCode V2)** | `packages/opencode-megapowers` | Zero-dependency ESM plugin: shell/bypass guards, bar-guard, session receipts, runaway loop guard, compaction anchor, auto skill catalog. | Node >= 20 |
 
@@ -116,8 +116,8 @@ Add Tier 2 enforcement when you want deterministic local checks:
     context only.
   - In all modes, `SessionStart` and `PostCompact` inject a 3-line factual
     boundary anchor via `additionalContext`.
-- **Codex CLI and Cursor (`megapowers init`):** wire `megapowers enforce` into
-  their native hook protocols (`--harness codex` / `--harness cursor`) using
+- **Codex CLI, Cursor, and Antigravity (`megapowers init`):** wire `megapowers enforce` into
+  their native hook protocols (`--harness codex` / `--harness cursor` / `--harness antigravity`) using
   the selected `--mode` (`ask`, `block`, or `advisory`).
 - **OpenCode (`opencode-megapowers`):** escalates (`ask`) or blocks (`block`)
   shell/edit guards via `permission.evaluate`, stops runaway tool loops,
@@ -193,16 +193,16 @@ to try the 22-skill checkout today):
 Optional: add deterministic enforcement and runaway protection from a checkout
 using [packages/opencode-megapowers](./packages/opencode-megapowers/README.md).
 
-### Unified CLI (Claude Code, Codex, OpenCode, Cursor)
+### Unified CLI (Claude Code, Codex, OpenCode, Cursor, Antigravity)
 
 From a local checkout today (before tagged npm/Homebrew publication):
 
 ```bash
 go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
 # Without megapowers-factory installed:
-~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor
+~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor,antigravity
 # If megapowers-factory already owns Claude Code hooks, omit claude:
-~/.config/megapowers/bin/megapowers init --harness codex,cursor
+~/.config/megapowers/bin/megapowers init --harness codex,cursor,antigravity
 ~/.config/megapowers/bin/megapowers doctor
 ```
 

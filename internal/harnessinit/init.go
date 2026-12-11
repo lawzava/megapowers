@@ -5,6 +5,7 @@
 package harnessinit
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -51,8 +52,8 @@ type Options struct {
 func Run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harnessFlag := fs.String("harness", "auto", "harnesses to configure: auto or comma-separated claude,codex,opencode,cursor")
-	mode := fs.String("mode", "ask", "hook mode for Claude/Cursor: ask, block, or advisory")
+	harnessFlag := fs.String("harness", "auto", "harnesses to configure: auto or comma-separated claude,codex,opencode,cursor,antigravity")
+	mode := fs.String("mode", "ask", "hook mode for Claude/Cursor/Antigravity: ask, block, or advisory")
 	home := fs.String("home", "", "home directory (defaults to user home)")
 	repo := fs.String("repo", ".", "repository root for readiness check")
 	binDir := fs.String("bin-dir", "", "override binary install directory (defaults to ~/.config/<brand>/bin)")
@@ -151,11 +152,15 @@ func Execute(opts Options) (Result, error) {
 		if !explicitHarnesses {
 			harnesses = DetectHarnesses(opts.Home)
 		}
-		for _, h := range harnesses {
+		for i, h := range harnesses {
+			if h == "agy" {
+				h = "antigravity"
+				harnesses[i] = h
+			}
 			switch h {
-			case "claude", "codex", "opencode", "cursor":
+			case "claude", "codex", "opencode", "cursor", "antigravity":
 			default:
-				return Result{}, fmt.Errorf("unsupported harness %q (expected claude, codex, opencode, cursor)", h)
+				return Result{}, fmt.Errorf("unsupported harness %q (expected claude, codex, opencode, cursor, antigravity)", h)
 			}
 		}
 	}
@@ -203,6 +208,8 @@ func Execute(opts Options) (Result, error) {
 				action, err = configureOpenCode(opts.Home, opts.DryRun, b)
 			case "cursor":
 				action, err = configureCursor(opts.Home, targetBin, opts.Mode, opts.DryRun, b)
+			case "antigravity":
+				action, err = configureAntigravity(opts.Home, targetBin, opts.Mode, opts.DryRun, b)
 			}
 			if err != nil {
 				return Result{}, fmt.Errorf("configure %s: %w", h, err)
@@ -210,7 +217,7 @@ func Execute(opts Options) (Result, error) {
 			res.Actions = append(res.Actions, action)
 		}
 		if len(harnesses) == 0 {
-			res.Actions = append(res.Actions, "no installed harness directories detected (~/.claude, ~/.codex, ~/.config/opencode, ~/.cursor); pass --harness to configure explicitly")
+			res.Actions = append(res.Actions, "no installed harness directories detected (~/.claude, ~/.codex, ~/.config/opencode, ~/.cursor, ~/.gemini/config); pass --harness to configure explicitly")
 		}
 	}
 
@@ -237,6 +244,7 @@ func DetectHarnesses(home string) []string {
 		{"codex", filepath.Join(home, ".codex")},
 		{"opencode", filepath.Join(home, ".config", "opencode")},
 		{"cursor", filepath.Join(home, ".cursor")},
+		{"antigravity", filepath.Join(home, ".gemini", "config")},
 	}
 	for _, c := range checks {
 		if info, err := os.Stat(c.dir); err == nil && info.IsDir() {
@@ -413,6 +421,53 @@ func configureCursor(home, absBin, mode string, dryRun bool, b brand.Meta) (stri
 		return "", err
 	}
 	return fmt.Sprintf("configured Cursor hooks in %s", path), nil
+}
+
+func configureAntigravity(home, absBin, mode string, dryRun bool, b brand.Meta) (string, error) {
+	path := filepath.Join(home, ".gemini", "config", "hooks.json")
+	if dryRun {
+		return fmt.Sprintf("would merge Antigravity hooks into %s (%s)", path, absBin), nil
+	}
+	doc, err := readJSONMap(path)
+	if err != nil {
+		return "", err
+	}
+	beforeJSON, _ := json.Marshal(doc)
+	entry := ensureMap(doc, b.Slug)
+	const editMatcher = "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content"
+	const postMatcher = "run_command|" + editMatcher
+	mergeFlatEvent(entry, "SessionStart", enforceCommand(absBin, "session-start", "", "antigravity"), 5, b)
+	mergeEventGroup(entry, "PreToolUse", "run_command", enforceCommand(absBin, "pre-tool-use", mode, "antigravity"), 5, b)
+	mergeEventGroup(entry, "PreToolUse", editMatcher, enforceCommand(absBin, "bar-guard", mode, "antigravity"), 5, b)
+	mergeEventGroup(entry, "PostToolUse", postMatcher, enforceCommand(absBin, "post-tool-use", mode, "antigravity"), 5, b)
+	mergeFlatEvent(entry, "Stop", enforceCommand(absBin, "stop", mode, "antigravity"), 5, b)
+	afterJSON, _ := json.Marshal(doc)
+	if _, statErr := os.Stat(path); statErr == nil && bytes.Equal(beforeJSON, afterJSON) {
+		return fmt.Sprintf("Antigravity hooks already up to date in %s", path), nil
+	}
+	if err := writeJSONAtomic(path, doc); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("configured Antigravity hooks in %s", path), nil
+}
+
+func mergeFlatEvent(entry map[string]any, event, command string, timeout int, b brand.Meta) {
+	var kept []any
+	if existing, ok := entry[event].([]any); ok {
+		for _, item := range existing {
+			if m, ok := item.(map[string]any); ok {
+				if cmd, _ := m["command"].(string); brand.IsManagedHookCommand(cmd, b) {
+					continue
+				}
+			}
+			kept = append(kept, item)
+		}
+	}
+	entry[event] = append(kept, map[string]any{
+		"type":    "command",
+		"command": command,
+		"timeout": timeout,
+	})
 }
 
 // companionOwnedClaudeHooks lists the exact (event, matcher) pairs registered

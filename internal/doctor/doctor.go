@@ -96,8 +96,9 @@ func Inspect(repoDir, homeDir string) Report {
 	// 2. Harness hook / plugin configs.
 	checkJSONHookConfig(add, "claude-hooks", filepath.Join(homeDir, ".claude", "settings.json"), b, binPath)
 	checkJSONHookConfig(add, "codex-hooks", filepath.Join(homeDir, ".codex", "hooks.json"), b, binPath)
-	checkOpenCodeConfig(add, filepath.Join(homeDir, ".config", "opencode", "opencode.json"), b)
+	checkOpenCodeConfig(add, homeDir, filepath.Join(homeDir, ".config", "opencode", "opencode.json"), b)
 	checkJSONHookConfig(add, "cursor-hooks", filepath.Join(homeDir, ".cursor", "hooks.json"), b, binPath)
+	checkAntigravityHookConfig(add, "antigravity-hooks", filepath.Join(homeDir, ".gemini", "config", "hooks.json"), b, binPath)
 
 	// 3. Repository blueprint.
 	bpPath := filepath.Join(repoDir, "blueprint.json")
@@ -140,7 +141,7 @@ func FormatText(w io.Writer, rep Report) {
 	fmt.Fprintf(w, "%s doctor (%d warning(s))\n", b.CLI, rep.Warnings)
 	for _, c := range rep.Checks {
 		tag := strings.ToUpper(c.Status)
-		fmt.Fprintf(w, "  [%-4s] %-16s %s\n", tag, c.Name, c.Detail)
+		fmt.Fprintf(w, "  [%-4s] %-18s %s\n", tag, c.Name, c.Detail)
 	}
 }
 
@@ -199,10 +200,92 @@ func checkJSONHookConfig(add func(string, string, string), name, path string, b 
 	}
 }
 
-func checkOpenCodeConfig(add func(string, string, string), path string, b brand.Meta) {
+func checkAntigravityHookConfig(add func(string, string, string), name, path string, b brand.Meta, expectedBin string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			add(name, "info", "not configured ("+path+" absent)")
+			return
+		}
+		add(name, "warn", fmt.Sprintf("cannot read %s: %v", path, err))
+		return
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		add(name, "warn", fmt.Sprintf("invalid JSON in %s: %v", path, err))
+		return
+	}
+	summary := brand.InspectAntigravityHooks(doc, b)
+	if summary.MalformedShape {
+		add(name, "warn", fmt.Sprintf("malformed %s hook shape in %s (SessionStart/Stop must be flat; PreToolUse/PostToolUse must use matcher+hooks; run `%s init --harness antigravity`)", b.Slug, path, b.CLI))
+		return
+	}
+	if len(summary.Commands) == 0 {
+		add(name, "info", "present without "+b.Slug+" hooks ("+path+")")
+		return
+	}
+	var missing []string
+	var notExec []string
+	var relative []string
+	for _, cmd := range summary.Commands {
+		exe, _ := brand.ParseCommandHead(cmd)
+		if exe == "" {
+			continue
+		}
+		if !filepath.IsAbs(exe) {
+			relative = append(relative, exe)
+			continue
+		}
+		info, err := os.Stat(exe)
+		if err != nil || !info.Mode().IsRegular() {
+			missing = append(missing, exe)
+			continue
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+			notExec = append(notExec, exe)
+		}
+	}
+	var missingEvents []string
+	if !summary.Events["SessionStart"] {
+		missingEvents = append(missingEvents, "SessionStart")
+	}
+	if !summary.HasPreShell {
+		missingEvents = append(missingEvents, "PreToolUse(run_command)")
+	}
+	if !summary.HasPreEdit {
+		missingEvents = append(missingEvents, "PreToolUse(edit)")
+	}
+	if !summary.HasPostShell {
+		missingEvents = append(missingEvents, "PostToolUse(run_command)")
+	}
+	if !summary.HasPostEdit {
+		missingEvents = append(missingEvents, "PostToolUse(edit)")
+	}
+	if !summary.Events["Stop"] {
+		missingEvents = append(missingEvents, "Stop")
+	}
+	switch {
+	case len(missing) > 0:
+		add(name, "warn", fmt.Sprintf("hook points to missing binary %s (run `%s init --harness antigravity`)", missing[0], b.CLI))
+	case len(notExec) > 0:
+		add(name, "warn", fmt.Sprintf("hook binary not executable: %s (chmod +x or re-run `%s init --harness antigravity`)", notExec[0], b.CLI))
+	case len(relative) > 0:
+		add(name, "warn", fmt.Sprintf("relative hook command %q risks exit 127 in GUI shells; re-run `%s init --harness antigravity` for %s", relative[0], b.CLI, expectedBin))
+	case !summary.Complete:
+		add(name, "warn", fmt.Sprintf("partial hooks in %s (missing %s; run `%s init --harness antigravity`)", path, strings.Join(missingEvents, ", "), b.CLI))
+	default:
+		add(name, "ok", fmt.Sprintf("%d absolute-path hook(s) verified in %s", len(summary.Commands), path))
+	}
+}
+
+func checkOpenCodeConfig(add func(string, string, string), homeDir, path string, b brand.Meta) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if localPlugin := brand.OpenCodeLocalPluginPath(homeDir, b); localPlugin != "" {
+				add("opencode-plugin", "ok", "local plugin discovered at "+localPlugin)
+				return
+			}
 			add("opencode-plugin", "info", "not configured ("+path+" absent)")
 			return
 		}
@@ -217,6 +300,10 @@ func checkOpenCodeConfig(add func(string, string, string), path string, b brand.
 	registered, legacy := brand.OpenCodePluginStatus(doc, b)
 	if registered {
 		add("opencode-plugin", "ok", b.OpenCodePackage+" registered in "+path)
+		return
+	}
+	if localPlugin := brand.OpenCodeLocalPluginPath(homeDir, b); localPlugin != "" {
+		add("opencode-plugin", "ok", "local plugin discovered at "+localPlugin)
 		return
 	}
 	if legacy {

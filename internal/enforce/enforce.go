@@ -66,6 +66,18 @@ type hookInput struct {
 	ConversationID string   `json:"conversation_id"`
 	Status         string   `json:"status"`
 	WorkspaceRoots []string `json:"workspace_roots"`
+	// Antigravity native hook payload fields (camelCase protojson).
+	AgyHookEventName      string               `json:"hookEventName"`
+	AgyConversationID     string               `json:"conversationId"`
+	AgyWorkspacePaths     []string             `json:"workspacePaths"`
+	AgyTranscriptPath     string               `json:"transcriptPath"`
+	AgyToolCall           *antigravityToolCall `json:"toolCall"`
+	AgyToolResponse       any                  `json:"toolResponse"`
+	AgyStepIdx            *int                 `json:"stepIdx"`
+	AgyError              string               `json:"error"`
+	AgyTerminationReason  string               `json:"terminationReason"`
+	AgyFullyIdle          *bool                `json:"fullyIdle"`
+	AgyContinuationActive bool                 `json:"continuationActive"`
 }
 
 type hookSpecificOutput struct {
@@ -108,7 +120,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("megapowers-enforce", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	mode := fs.String("mode", "", "hook mode: pre-tool-use, post-tool-use (records session edits and passing checks, then runs post-edit bar-guard diagnostics), bar-guard, post-edit-bar-guard, stop, post-compact, session-start (empty: infer from hook_event_name)")
-	harness := fs.String("harness", "", "optional harness protocol translator (e.g. cursor)")
+	harness := fs.String("harness", "", "optional harness protocol translator (e.g. cursor, antigravity)")
 	advisory := fs.Bool("advisory", false, "emit advisory context instead of blocking")
 	ask := fs.Bool("ask", false, "emit PreToolUse ask confirmation (and advisory Stop context) instead of hard-blocking")
 	if err := fs.Parse(args); err != nil {
@@ -130,10 +142,19 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	harnessName := strings.ToLower(strings.TrimSpace(*harness))
-	if harnessName == "cursor" || (input.ToolName == "" && strings.TrimSpace(input.Command) != "") {
+	resolvedMode := *mode
+	if isAntigravityHarness(harnessName) {
+		if resolvedMode == "" {
+			ev := input.HookEventName
+			if strings.TrimSpace(ev) == "" {
+				ev = input.AgyHookEventName
+			}
+			resolvedMode = inferMode(ev)
+		}
+		normalizeAntigravityInput(&input, resolvedMode)
+	} else if harnessName == "cursor" || (input.ToolName == "" && strings.TrimSpace(input.Command) != "") {
 		normalizeCursorInput(&input)
 	}
-	resolvedMode := *mode
 	if resolvedMode == "" {
 		resolvedMode = inferMode(input.HookEventName)
 	}
@@ -178,7 +199,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false)
 	var outPayload any = resp
-	if harnessName == "cursor" {
+	if isAntigravityHarness(harnessName) {
+		outPayload = translateAntigravityResponse(resolvedMode, resp, *advisory)
+	} else if harnessName == "cursor" {
 		outPayload = translateCursorResponse(resolvedMode, resp)
 	}
 	if err := enc.Encode(outPayload); err != nil {

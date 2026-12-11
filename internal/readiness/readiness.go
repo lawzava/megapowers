@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/lawzava/megapowers/internal/blueprint"
@@ -201,7 +203,24 @@ func checkBlueprint(repo string) Pillar {
 
 func checkArchLint(repo string) Pillar {
 	p := Pillar{ID: "arch_lint", Name: "Arch & Lint Boundaries", MaxScore: maxPillarScore}
-	candidates := []string{
+	seen := make(map[string]struct{})
+	var found []string
+	addIfRegular := func(fullPath, rel string) {
+		info, err := os.Stat(fullPath)
+		if err != nil || !info.Mode().IsRegular() {
+			return
+		}
+		if _, ok := seen[rel]; ok {
+			return
+		}
+		seen[rel] = struct{}{}
+		found = append(found, rel)
+	}
+
+	// Probe known root candidates via direct Stat first (handles execute-only
+	// root directories and symlinked roots), then enumerate root entries before
+	// walking nested packages so deep sibling subtrees cannot exhaust the walk.
+	for _, rel := range []string{
 		".archlint.json",
 		".golangci.yml",
 		".golangci.yaml",
@@ -215,23 +234,108 @@ func checkArchLint(repo string) Pillar {
 		".ruff.toml",
 		"clippy.toml",
 		"scripts/validate.sh",
+	} {
+		addIfRegular(filepath.Join(repo, filepath.FromSlash(rel)), rel)
 	}
-	var found []string
-	for _, rel := range candidates {
-		if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(rel))); err == nil {
-			found = append(found, rel)
+	if rootEntries, err := os.ReadDir(repo); err == nil {
+		for _, e := range rootEntries {
+			if isArchOrLintFilename(e.Name()) {
+				addIfRegular(filepath.Join(repo, e.Name()), e.Name())
+			}
 		}
 	}
+
+	walkRoot := repo
+	if resolved, err := filepath.EvalSymlinks(repo); err == nil {
+		walkRoot = resolved
+	}
+	visited := 0
+	_ = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, relErr := filepath.Rel(walkRoot, path)
+		if relErr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			name := d.Name()
+			if strings.HasPrefix(name, ".") {
+				return filepath.SkipDir
+			}
+			switch name {
+			case "node_modules", "vendor", "dist", "build", "target", "__pycache__", "testdata":
+				return filepath.SkipDir
+			}
+			if strings.Count(rel, "/") >= 2 {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		visited++
+		if visited > 5000 {
+			return fs.SkipAll
+		}
+		if isArchOrLintFilename(d.Name()) {
+			addIfRegular(path, rel)
+		}
+		return nil
+	})
 	if len(found) > 0 {
+		sort.Slice(found, func(i, j int) bool {
+			di := strings.Count(found[i], "/")
+			dj := strings.Count(found[j], "/")
+			if di != dj {
+				return di < dj
+			}
+			return found[i] < found[j]
+		})
+		summary := strings.Join(found, ", ")
+		if len(found) > 3 {
+			summary = fmt.Sprintf("%s (+%d more)", strings.Join(found[:3], ", "), len(found)-3)
+		}
 		p.Status = "pass"
 		p.Score = maxPillarScore
-		p.Detail = "found " + strings.Join(found, ", ")
+		p.Detail = "found " + summary
 		return p
 	}
 	p.Status = "fail"
 	p.Detail = "no architecture or linter configuration detected"
 	p.Remediation = "Add .archlint.json or a repo linter config (eslint, biome, golangci-lint, ruff)."
 	return p
+}
+
+func isArchOrLintFilename(name string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case ".archlint.json",
+		".golangci.yml",
+		".golangci.yaml",
+		".eslintrc",
+		".eslintrc.js",
+		".eslintrc.cjs",
+		".eslintrc.json",
+		".eslintrc.yml",
+		".eslintrc.yaml",
+		"biome.json",
+		"biome.jsonc",
+		"ruff.toml",
+		".ruff.toml",
+		"clippy.toml":
+		return true
+	}
+	if strings.HasPrefix(lower, "eslint.config.") {
+		for _, ext := range []string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"} {
+			if strings.HasSuffix(lower, ext) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func checkQualityGates(repo string) Pillar {
@@ -366,12 +470,15 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 		binOK = true
 	}
 	var configured []string
-	for name, path := range map[string]string{
-		"claude": filepath.Join(homeDir, ".claude", "settings.json"),
-		"codex":  filepath.Join(homeDir, ".codex", "hooks.json"),
-		"cursor": filepath.Join(homeDir, ".cursor", "hooks.json"),
+	for _, h := range []struct {
+		name string
+		path string
+	}{
+		{name: "claude", path: filepath.Join(homeDir, ".claude", "settings.json")},
+		{name: "codex", path: filepath.Join(homeDir, ".codex", "hooks.json")},
+		{name: "cursor", path: filepath.Join(homeDir, ".cursor", "hooks.json")},
 	} {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(h.path)
 		if err != nil {
 			continue
 		}
@@ -379,15 +486,30 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 		if err := json.Unmarshal(data, &doc); err != nil {
 			continue
 		}
-		if hasManagedHookInDoc(doc["hooks"], b) || (name == "claude" && brand.ClaudeCompanionEnabled(doc, b)) {
-			configured = append(configured, name)
+		if hasManagedHookInDoc(doc["hooks"], b) || (h.name == "claude" && brand.ClaudeCompanionEnabled(doc, b)) {
+			configured = append(configured, h.name)
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(homeDir, ".config", "opencode", "opencode.json")); err == nil {
+	openCodeOK := false
+	ocPath := filepath.Join(homeDir, ".config", "opencode", "opencode.json")
+	if data, err := os.ReadFile(ocPath); err == nil {
 		var doc map[string]any
 		if json.Unmarshal(data, &doc) == nil {
-			if registered, _ := brand.OpenCodePluginStatus(doc, b); registered {
-				configured = append(configured, "opencode")
+			if registered, _ := brand.OpenCodePluginStatus(doc, b); registered || brand.OpenCodeLocalPluginPath(homeDir, b) != "" {
+				openCodeOK = true
+			}
+		}
+	} else if errors.Is(err, os.ErrNotExist) && brand.OpenCodeLocalPluginPath(homeDir, b) != "" {
+		openCodeOK = true
+	}
+	if openCodeOK {
+		configured = append(configured, "opencode")
+	}
+	if data, err := os.ReadFile(filepath.Join(homeDir, ".gemini", "config", "hooks.json")); err == nil {
+		var doc map[string]any
+		if json.Unmarshal(data, &doc) == nil {
+			if summary := brand.InspectAntigravityHooks(doc, b); summary.Complete && allHookBinariesExecutable(summary.Commands) {
+				configured = append(configured, "antigravity")
 			}
 		}
 	}
@@ -409,7 +531,7 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 	default:
 		p.Status = "fail"
 		p.Detail = "no local enforcement binary or harness hooks detected"
-		p.Remediation = "Run `" + b.CLI + " init` to install hooks for Claude Code, Codex, OpenCode, or Cursor."
+		p.Remediation = "Run `" + b.CLI + " init` to install hooks for Claude Code, Codex, OpenCode, Cursor, or Antigravity."
 	}
 	return p
 }
@@ -433,6 +555,26 @@ func checkGitIsolation(repo string) Pillar {
 	p.Score = maxPillarScore
 	p.Detail = "Git worktree ready with committed HEAD"
 	return p
+}
+
+func allHookBinariesExecutable(cmds []string) bool {
+	if len(cmds) == 0 {
+		return false
+	}
+	for _, cmd := range cmds {
+		exe, _ := brand.ParseCommandHead(cmd)
+		if exe == "" || !filepath.IsAbs(exe) {
+			return false
+		}
+		info, err := os.Stat(exe)
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func hasManagedHookInDoc(v any, b brand.Meta) bool {

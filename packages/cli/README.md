@@ -1,6 +1,6 @@
 # megapowers CLI
 
-Unified single-binary CLI for setting up and verifying Megapowers across Claude Code, Codex CLI, OpenCode, and Cursor.
+Unified single-binary CLI for setting up and verifying Megapowers across Claude Code, Codex CLI, OpenCode, Cursor, and Antigravity.
 
 ## Install
 
@@ -8,7 +8,7 @@ Build from this checkout (available now before tagged releases), targeting CLI h
 
 ```bash
 go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
-~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor
+~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor,antigravity
 ```
 
 If you already installed the `megapowers-factory` companion plugin in Claude Code, omit `claude` (`--harness codex,cursor`, or `--binary-only` for Claude-only setups) so hooks are not registered twice.

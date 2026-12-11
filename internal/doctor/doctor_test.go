@@ -84,3 +84,267 @@ func TestDoctorDetectsRelativeAndMissingHooks(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorDetectsLocalOpenCodePluginDirectory(t *testing.T) {
+	repo := t.TempDir()
+	home := t.TempDir()
+	pluginDir := filepath.Join(home, ".config", "opencode", "plugins", "opencode-megapowers-enforce")
+	if err := os.MkdirAll(pluginDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config", "opencode", "opencode.json"), []byte(`{"plugins":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertStatus := func(label, want string) {
+		t.Helper()
+		rep := Inspect(repo, home)
+		for _, c := range rep.Checks {
+			if c.Name == "opencode-plugin" {
+				if c.Status != want {
+					t.Fatalf("%s: expected opencode-plugin %q, got %+v", label, want, c)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: opencode-plugin check missing: %+v", label, rep)
+	}
+
+	// Empty plugin dir must not report ok.
+	assertStatus("empty dir", "info")
+
+	// Stub file without package.json or enforcement reference must not report ok.
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte("export default {};\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("stub without manifest", "info")
+
+	// Valid manifest + dangling symlink target must not report ok.
+	if err := os.Remove(filepath.Join(pluginDir, "server.js")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(pluginDir, "missing.js"), filepath.Join(pluginDir, "server.js")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","exports":{"./server":"./server.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("dangling entrypoint symlink", "info")
+
+	// Comment-only stub must not report ok.
+	if err := os.Remove(filepath.Join(pluginDir, "server.js")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte("// export default megapowers-enforce\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("comment-only stub", "info")
+
+	// Wrapper importing a missing local enforcement module (single-line and multiline) must not report ok.
+	wrapper := "import { createMegapowersEnforceV2Plugin } from \"./megapowers-enforce.mjs\";\nexport default createMegapowersEnforceV2Plugin({ mode: \"ask\" });\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(wrapper), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("missing imported enforcement module", "info")
+
+	multilineMissing := "import {\n  createMegapowersEnforceV2Plugin,\n} from \"./megapowers-enforce.mjs\";\nexport default createMegapowersEnforceV2Plugin({ mode: \"ask\" });\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(multilineMissing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("multiline missing imported enforcement module", "info")
+
+	multilineRequireMissing := "const m = require(\n  \"./megapowers-enforce.mjs\"\n);\nmodule.exports = m;\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(multilineRequireMissing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("multiline missing require", "info")
+
+	// Re-export from unrelated module plus string literal mentioning brand must not report ok.
+	reexportFake := "export { plugin } from \"./unrelated.js\";\nexport const note = 'from \"opencode-megapowers\" megapowers-enforce';\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(reexportFake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("re-export plus brand string literal", "info")
+
+	// String literal alone containing `from "opencode-megapowers"` must not report ok.
+	stringOnlyFake := "export default 'from \"opencode-megapowers\"';\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(stringOnlyFake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("string literal spoofing import", "info")
+
+	// Regex literal containing `export default megapowersEnforce` (including after control-flow `)`) must not report ok.
+	regexOnlyFake := "const note = /export default megapowersEnforce/;\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(regexOnlyFake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("regex literal spoofing export", "info")
+
+	condRegexFake := "if (true) /export default megapowersEnforce/.test(\"\");\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(condRegexFake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("control-flow regex literal spoofing export", "info")
+
+	// Division after numeric literal or member call named after a keyword must not swallow a subsequent export.
+	divBeforeExport := "const n = 6 / 2; export default function megapowersEnforce() { return {}; }\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(divBeforeExport), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("division before self-contained export", "ok")
+
+	memberCallDiv := "const n = obj.if() / 2; export default function megapowersEnforce() { return {}; }\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(memberCallDiv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("member call division before self-contained export", "ok")
+
+	privMemberCallDiv := "const n = obj.#if() / 2; export default function megapowersEnforce() { return {}; }\n"
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(privMemberCallDiv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("private member call division before self-contained export", "ok")
+
+	// Broken ./server export must not fall back to an unrelated ./docs export or main.
+	if err := os.WriteFile(filepath.Join(pluginDir, "megapowers-enforce.mjs"), []byte("export function createMegapowersEnforceV2Plugin() { return {}; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(multilineRequireMissing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("multiline require with existing target", "ok")
+
+	if err := os.WriteFile(filepath.Join(pluginDir, "server.js"), []byte(wrapper), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "docs.js"), []byte(wrapper), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","main":"./server.js","exports":{"./server":"./missing.js","./docs":"./docs.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("broken ./server with valid ./docs and main", "info")
+
+	// Malformed exports (non-string, non-map, or explicit null) must not fall back to main.
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","main":"./server.js","exports":42}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("malformed numeric exports", "info")
+
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","main":"./server.js","exports":null}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("explicit null exports", "info")
+
+	// Unrelated-only exports map falls back to valid main.
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","main":"./server.js","exports":{"./docs":"./docs.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("unrelated ./docs export falls back to valid main", "ok")
+
+	// Real wrapper package with valid ./server entrypoint and resolvable dependency reports ok.
+	if err := os.WriteFile(filepath.Join(pluginDir, "package.json"), []byte(`{"name":"opencode-megapowers-enforce","type":"module","exports":{"./server":"./server.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("valid wrapper package", "ok")
+
+	// Malformed opencode.json still warns even when local plugin exists.
+	if err := os.WriteFile(filepath.Join(home, ".config", "opencode", "opencode.json"), []byte(`{invalid`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertStatus("malformed opencode.json", "warn")
+}
+
+func TestDoctorDetectsAntigravityHooks(t *testing.T) {
+	repo := t.TempDir()
+	home := t.TempDir()
+	bin := brand.CLIBinaryPath(home)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agyDir := filepath.Join(home, ".gemini", "config")
+	if err := os.MkdirAll(agyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hooksPath := filepath.Join(agyDir, "hooks.json")
+	bSlash := filepath.ToSlash(bin)
+
+	assertAgyStatus := func(label, want string) {
+		t.Helper()
+		rep := Inspect(repo, home)
+		for _, c := range rep.Checks {
+			if c.Name == "antigravity-hooks" {
+				if c.Status != want {
+					t.Fatalf("%s: expected antigravity-hooks %q, got %+v", label, want, c)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: antigravity-hooks check missing: %+v", label, rep)
+	}
+
+	// Disabled megapowers hook -> info.
+	disabled := `{"megapowers":{"enabled":false,"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(disabled), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("disabled entry", "info")
+
+	// F5: Malformed grouped Stop -> warn.
+	malformedStop := `{"megapowers":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}]}}`
+	if err := os.WriteFile(hooksPath, []byte(malformedStop), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("malformed grouped Stop", "warn")
+
+	// F5: Malformed flat PreToolUse -> warn.
+	malformedPre := `{"megapowers":{"PreToolUse":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(malformedPre), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("malformed flat PreToolUse", "warn")
+
+	// F5: Partial install (missing SessionStart and PreToolUse edit guard) -> warn.
+	partial := `{"megapowers":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(partial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("partial missing SessionStart and PreToolUse edit", "warn")
+
+	// F5: Missing matcher or unsupported handler type -> warn.
+	missingMatcher := `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(missingMatcher), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("missing matcher in PreToolUse", "warn")
+
+	badType := `{"megapowers":{"SessionStart":[{"type":"http","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(badType), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("invalid handler type", "warn")
+
+	// F5: Non-matching regex selector (e.g. "not_run_command" or PostToolUse "view_file") -> warn.
+	nonMatching := `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"not_run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]},{"matcher":"edit_file|write_file","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode bar-guard"}]}],"PostToolUse":[{"matcher":"view_file","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(nonMatching), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("non-matching regex selectors", "warn")
+
+	// F5: Missing edit aliases (only edit_file|write_file without write_to_file/replace_file_content/multi_replace_file_content) -> warn.
+	missingAliases := `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use --ask"}]},{"matcher":"edit_file|write_file","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode bar-guard --ask"}]}],"PostToolUse":[{"matcher":"run_command|edit_file|write_file","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use --ask"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop --ask"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(missingAliases), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("missing edit aliases", "warn")
+
+	// F5: Complete coverage split across separate edit and write groups -> ok.
+	complete := `{"agy-hooks":{"Stop":[{"type":"command","command":"/usr/local/bin/agy-hooks stop"}]},"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use --ask"}]},{"matcher":"edit_file|replace_file_content|multi_replace_file_content","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode bar-guard --ask"}]},{"matcher":"write_file|write_to_file","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode bar-guard --ask"}]}],"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use --ask"}]},{"matcher":"edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use --ask"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop --ask"}]}}`
+	if err := os.WriteFile(hooksPath, []byte(complete), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertAgyStatus("complete valid split hooks", "ok")
+}

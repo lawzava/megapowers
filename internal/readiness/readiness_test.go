@@ -110,3 +110,139 @@ func TestAuditEmptyVsReadyRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditMonorepoArchLintAndLocalOpenCodePlugin(t *testing.T) {
+	write := func(base, rel, body string) {
+		t.Helper()
+		p := filepath.Join(base, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Cache, node_modules, and dangling linter symlinks must not pass arch_lint.
+	noiseRepo := t.TempDir()
+	write(noiseRepo, ".cache/golangci-lint/.golangci.yml", "run: {}\n")
+	write(noiseRepo, "node_modules/pkg/eslint.config.js", "export default [];\n")
+	if err := os.Symlink(filepath.Join(noiseRepo, "missing.yml"), filepath.Join(noiseRepo, ".golangci.yml")); err != nil {
+		t.Fatal(err)
+	}
+	repNoise, err := Audit(noiseRepo, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repNoise.Pillars {
+		if p.ID == "arch_lint" && p.Status == "pass" {
+			t.Fatalf("cache/node_modules/dangling-symlink linter files must not pass arch_lint: %+v", p)
+		}
+	}
+
+	// Nested-only monorepo (no root linter config) must pass arch_lint, including via symlinked repo root.
+	nestedRepo := t.TempDir()
+	write(nestedRepo, "apps/api/.golangci.yml", "version: \"2\"\n")
+	write(nestedRepo, "frontend/ui/.eslintrc.cjs", "module.exports = {};\n")
+	linkParent := t.TempDir()
+	repoLink := filepath.Join(linkParent, "mono-link")
+	if err := os.Symlink(nestedRepo, repoLink); err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	binPath := brand.CLIBinaryPath(home)
+	write(home, ".config/megapowers/bin/"+filepath.Base(binPath), "#!/bin/sh\n")
+	if err := os.Chmod(binPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(home, ".config/opencode/opencode.json", `{"plugins":[]}`)
+	write(home, ".config/opencode/plugins/opencode-megapowers-enforce/package.json", `{"name":"opencode-megapowers-enforce","type":"module","exports":{"./server":"./server.js"}}`)
+	write(home, ".config/opencode/plugins/opencode-megapowers-enforce/megapowers-enforce.mjs", "export function createMegapowersEnforceV2Plugin() { return {}; }\n")
+	write(home, ".config/opencode/plugins/opencode-megapowers-enforce/server.js", "import { createMegapowersEnforceV2Plugin } from \"./megapowers-enforce.mjs\";\nexport default createMegapowersEnforceV2Plugin({ mode: \"ask\" });\n")
+
+	rep, err := Audit(repoLink, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archOK, guardOK bool
+	for _, p := range rep.Pillars {
+		if p.ID == "arch_lint" {
+			if p.Status != "pass" || !strings.Contains(p.Detail, "apps/api/.golangci.yml") {
+				t.Fatalf("expected nested-only monorepo arch_lint pass, got %+v", p)
+			}
+			archOK = true
+		}
+		if p.ID == "harness_guardrails" {
+			if p.Status != "pass" || !strings.Contains(p.Detail, "opencode") {
+				t.Fatalf("expected local OpenCode plugin to pass harness_guardrails, got %+v", p)
+			}
+			guardOK = true
+		}
+	}
+	if !archOK || !guardOK {
+		t.Fatalf("missing expected pillars: archOK=%v guardOK=%v", archOK, guardOK)
+	}
+
+	// Root eslint.config.base.mjs passes even without nested configs.
+	baseRootRepo := t.TempDir()
+	write(baseRootRepo, "eslint.config.base.mjs", "export default [];\n")
+	repBase, err := Audit(baseRootRepo, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repBase.Pillars {
+		if p.ID == "arch_lint" && p.Status != "pass" {
+			t.Fatalf("expected eslint.config.base.mjs to pass arch_lint, got %+v", p)
+		}
+	}
+
+	// Malformed opencode.json must not credit opencode even when local plugin exists.
+	write(home, ".config/opencode/opencode.json", `{invalid`)
+	repBadOC, err := Audit(nestedRepo, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repBadOC.Pillars {
+		if p.ID == "harness_guardrails" && p.Status == "pass" {
+			t.Fatalf("malformed opencode.json must not pass harness_guardrails: %+v", p)
+		}
+	}
+
+	// Complete enabled Antigravity hooks pass harness_guardrails; disabled, partial, or malformed do not (F5).
+	agyHome := t.TempDir()
+	agyBin := brand.CLIBinaryPath(agyHome)
+	write(agyHome, ".config/megapowers/bin/"+filepath.Base(agyBin), "#!/bin/sh\n")
+	if err := os.Chmod(agyBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bSlash := filepath.ToSlash(agyBin)
+	for name, body := range map[string]string{
+		"disabled":       `{"megapowers":{"enabled":false,"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`,
+		"partial":        `{"megapowers":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`,
+		"missingMatcher": `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}}`,
+		"malformedStop":  `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use"}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use"}]}],"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop"}]}]}}`,
+	} {
+		write(agyHome, ".gemini/config/hooks.json", body)
+		repBad, err := Audit(nestedRepo, agyHome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range repBad.Pillars {
+			if p.ID == "harness_guardrails" && p.Status == "pass" {
+				t.Fatalf("F5 %s antigravity hooks must not pass harness_guardrails: %+v", name, p)
+			}
+		}
+	}
+	completeAgy := `{"megapowers":{"SessionStart":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode session-start"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode pre-tool-use --ask"}]},{"matcher":"edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode bar-guard --ask"}]}],"PostToolUse":[{"matcher":"run_command|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content","hooks":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode post-tool-use --ask"}]}],"Stop":[{"type":"command","command":"` + bSlash + ` enforce --harness antigravity --mode stop --ask"}]}}`
+	write(agyHome, ".gemini/config/hooks.json", completeAgy)
+	repAgyOn, err := Audit(nestedRepo, agyHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range repAgyOn.Pillars {
+		if p.ID == "harness_guardrails" && (p.Status != "pass" || !strings.Contains(p.Detail, "antigravity")) {
+			t.Fatalf("complete enabled antigravity hooks must pass harness_guardrails: %+v", p)
+		}
+	}
+}
