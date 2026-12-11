@@ -265,16 +265,25 @@ func linePresent(data []byte, want string) bool {
 func verifySmokeSource(repo, requestedVersion string) (string, error) {
 	entries, err := os.ReadDir(filepath.Join(repo, "plugins"))
 	if err != nil {
-		return "", errors.New("checkout must contain exactly the megapowers plugin")
+		return "", errors.New("checkout must contain the megapowers plugin")
 	}
-	var plugins []string
+	hasCore := false
+	hasFactory := false
 	for _, entry := range entries {
-		if entry.IsDir() {
-			plugins = append(plugins, entry.Name())
+		if !entry.IsDir() {
+			continue
+		}
+		switch entry.Name() {
+		case "megapowers":
+			hasCore = true
+		case "megapowers-factory":
+			hasFactory = true
+		default:
+			return "", fmt.Errorf("checkout contains unexpected plugin directory %q", entry.Name())
 		}
 	}
-	if len(plugins) != 1 || plugins[0] != "megapowers" {
-		return "", errors.New("checkout must contain exactly the megapowers plugin")
+	if !hasCore {
+		return "", errors.New("checkout must contain the megapowers plugin")
 	}
 	claudeVersion, err := manifestVersion(filepath.Join(repo, "plugins/megapowers/.claude-plugin/plugin.json"))
 	if err != nil {
@@ -286,6 +295,12 @@ func verifySmokeSource(repo, requestedVersion string) (string, error) {
 	}
 	if claudeVersion != codexVersion {
 		return "", errors.New("source manifest versions differ")
+	}
+	if hasFactory {
+		factoryVersion, err := namedManifestVersion(filepath.Join(repo, "plugins/megapowers-factory/.claude-plugin/plugin.json"), "megapowers-factory")
+		if err != nil || factoryVersion != claudeVersion {
+			return "", fmt.Errorf("megapowers-factory manifest version differs from %s", claudeVersion)
+		}
 	}
 	expected := claudeVersion
 	if requestedVersion != "" {

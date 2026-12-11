@@ -154,7 +154,15 @@ func TestScopeCheckCatchesDirtySubmoduleEvenWithIgnoreDirty(t *testing.T) {
 	runGit(filepath.Join(repo, "vendor", "sub"), "config", "user.name", "Test")
 	runGit(filepath.Join(repo, "vendor", "sub"), "add", "lib.go")
 	runGit(filepath.Join(repo, "vendor", "sub"), "commit", "-q", "-m", "advance sub")
-	runGit(repo, "add", "vendor/sub")
+	// Stage the gitlink directly so newer Git versions (e.g. 2.56+) do not skip
+	// `git add vendor/sub` when submodule.vendor/sub.ignore=all is set.
+	revCmd := exec.Command("git", "-C", filepath.Join(repo, "vendor", "sub"), "rev-parse", "HEAD")
+	revOut, err := revCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("rev-parse sub HEAD: %v: %s", err, revOut)
+	}
+	subSHA := strings.TrimSpace(string(revOut))
+	runGit(repo, "update-index", "--cacheinfo", "160000,"+subSHA+",vendor/sub")
 	runGit(repo, "commit", "-q", "-m", "update gitlink")
 
 	out.Reset()
