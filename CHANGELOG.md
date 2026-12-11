@@ -5,6 +5,24 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## 0.61.2 - 2026-12-11
+
+### Changed
+
+- **`close-off` correction inbox:** when a project designates no learning
+  surface (such as `lessons.jsonl`, a lessons section, or native memory), a
+  complex session or an explicit user correction now produces one redacted
+  JSONL entry per mistake class in a local correction inbox: a gitignored
+  `<repo>/.local/` file or a user state file, owner-only (`0600`), checked
+  before every write to be untracked and not a symbolic link, at most 30
+  entries, entries expire after 30 days, and never auto-loaded into prompts.
+  Other shared tracked instruction files are edited only on request. The new
+  `close-off/references/correction-inbox.md` documents the location order,
+  entry format, redaction of secrets, cookies, and OAuth callback URLs, and
+  the owner's promotion path to a personal preference of at most 20 lines or
+  a pull request with a deterministic check and a regression test, verified
+  by one replay.
+
 ## 0.61.1 - 2026-12-11
 
 ### Added

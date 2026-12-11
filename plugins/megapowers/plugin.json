@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "megapowers",
-  "version": "0.61.1",
+  "version": "0.61.2",
   "description": "Passive 22-skill workflow plugin for Claude Code, Claude.ai/Cowork, Codex, OpenCode, and Agent Skills harnesses: planning, TDD, debugging, verification, safe effects, independent review, orchestration, factory readiness, API/UI/security discipline, and business ops.",
   "author": {
     "name": "lawzava"

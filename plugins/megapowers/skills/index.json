@@ -2,7 +2,7 @@
   "skills": [
     {
       "name": "api-and-data-contracts",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/contract-checklist.md"
@@ -10,7 +10,7 @@
     },
     {
       "name": "autonomous-run",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/pr-babysit.md",
@@ -19,7 +19,7 @@
     },
     {
       "name": "close-off",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -28,7 +28,7 @@
     },
     {
       "name": "decision-and-strategy",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/decision-memo.md"
@@ -36,7 +36,7 @@
     },
     {
       "name": "design-and-plan",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/design-red-flags.md",
@@ -47,7 +47,7 @@
     },
     {
       "name": "entropy-garden",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/playbook.md"
@@ -55,14 +55,14 @@
     },
     {
       "name": "evidence-research",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md"
       ]
     },
     {
       "name": "grill-me",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -70,7 +70,7 @@
     },
     {
       "name": "humanizing-prose",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/workplace-comments.md"
@@ -78,7 +78,7 @@
     },
     {
       "name": "incident-and-triage",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/incident-templates.md"
@@ -86,7 +86,7 @@
     },
     {
       "name": "independent-review",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/correction-rounds.md",
@@ -95,7 +95,7 @@
     },
     {
       "name": "meeting-and-stakeholder-ops",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/meeting-templates.md"
@@ -103,7 +103,7 @@
     },
     {
       "name": "orchestrating",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "assets/agent-capabilities.md",
@@ -114,7 +114,7 @@
     },
     {
       "name": "repo-readiness",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/scorecard.md"
@@ -122,14 +122,14 @@
     },
     {
       "name": "safe-effects",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md"
       ]
     },
     {
       "name": "security-and-release",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/release-checklist.md"
@@ -137,7 +137,7 @@
     },
     {
       "name": "systematic-debugging",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/performance.md"
@@ -145,7 +145,7 @@
     },
     {
       "name": "test-first-implementation",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/go.md",
@@ -155,7 +155,7 @@
     },
     {
       "name": "ui-and-visual-build",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/ui-checklist.md"
@@ -163,7 +163,7 @@
     },
     {
       "name": "verify-and-finish",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/bar-guard.md",
@@ -176,14 +176,14 @@
     },
     {
       "name": "work-sync",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md"
       ]
     },
     {
       "name": "writing-agent-instructions",
-      "version": "0.61.1",
+      "version": "0.61.2",
       "files": [
         "SKILL.md",
         "references/memory-hygiene.md",

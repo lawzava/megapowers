@@ -1,6 +1,6 @@
 {
   "name": "megapowers",
-  "version": "0.61.1",
+  "version": "0.61.2",
   "description": "Unified software factory CLI and enforcement companion for Claude Code, Codex, OpenCode, and Cursor.",
   "license": "MIT",
   "type": "module",
@@ -16,11 +16,11 @@
     "node": ">=20"
   },
   "optionalDependencies": {
-    "@megapowers/cli-darwin-arm64": "0.61.1",
-    "@megapowers/cli-darwin-x64": "0.61.1",
-    "@megapowers/cli-linux-arm64": "0.61.1",
-    "@megapowers/cli-linux-x64": "0.61.1",
-    "@megapowers/cli-win32-x64": "0.61.1"
+    "@megapowers/cli-darwin-arm64": "0.61.2",
+    "@megapowers/cli-darwin-x64": "0.61.2",
+    "@megapowers/cli-linux-arm64": "0.61.2",
+    "@megapowers/cli-linux-x64": "0.61.2",
+    "@megapowers/cli-win32-x64": "0.61.2"
   },
   "repository": {
     "type": "git",
