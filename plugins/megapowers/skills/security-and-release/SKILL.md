@@ -5,8 +5,10 @@ description: "Audit threat models, auth/secret/supply-chain risks, and rollback 
 
 # Security and Release
 
-Treat every external boundary, dependency, and release artifact as
-adversarial until verified. Never ship on assumptions or stale green runs.
+Start with evidence from the actual diff, artifacts and checks. Challenge
+assumptions with adversarial cases and report risks with supporting evidence.
+Review authority does not permit preparing or publishing a release.
+Never ship on assumptions or stale green runs.
 
 ## Security boundary audit
 
@@ -28,8 +30,9 @@ Before merging or releasing security-sensitive changes, verify:
 Before tagging, publishing, or deploying (confirming exact target, environment,
 and authority under `safe-effects`):
 
-1. Verify clean HEAD, synchronized version manifests, changelog entry, and
-   exact-head passing CI and security scans.
+1. Verify clean HEAD and all project gates. Check applicable manifests,
+   changelog, exact-head CI and security scans. Distinguish an irrelevant
+   check from missing required evidence, which blocks release.
 2. Document the concrete rollback procedure (previous artifact/tag, schema
    reversibility, feature-flag kill switch) before cutover.
 3. Require `independent-review` on auth, billing, security, or release

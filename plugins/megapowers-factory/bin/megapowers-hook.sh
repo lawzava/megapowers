@@ -38,6 +38,6 @@ for arg in "$@"; do
 done
 
 if [ "${is_session_start}" -eq 1 ]; then
-  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"megapowers-factory: binary not installed yet. Install megapowers and run megapowers init --binary-only to activate deterministic enforcement hooks."}}'
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"megapowers-factory: binary not found. Checks are skipped. From a trusted megapowers checkout root with Go 1.25+, preview: go run ./cmd/megapowers init --binary-only --dry-run. With approval, rerun without --dry-run and restart Claude Code."}}'
 fi
 exit 0

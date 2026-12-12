@@ -24,17 +24,16 @@ for each claimed behavior:
 - what the evidence does not cover, such as deployment, other platforms, or
   load.
 
-For a change to a user interface or to stateful behavior, attach verification
-artifacts a reviewer can judge without reading the diff: a screenshot or
-recording of the driven journey, and for a state change a small state diagram
-or transition table from the user's point of view.
+For static UI, a screenshot can show the change. For interactions, show the
+driven journey with screenshots or a recording. For complex state changes,
+add a small transition table or diagram from the user's point of view.
 
 Link saved logs or screenshots instead of pasting long output. Keep secrets,
 private hosts, and raw agent transcripts out of the body.
 
 ## Load-bearing surface (human 20%)
 
-Name the 2 to 5 invariants, state transitions, or sensitive paths that need
+Name only the invariants, state transitions, or sensitive paths that need
 human judgment, each with its file and line. Leave the rest to the proof above.
 
 ## Merge risk

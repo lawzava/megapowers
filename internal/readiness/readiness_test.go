@@ -88,6 +88,22 @@ func TestAuditEmptyVsReadyRepo(t *testing.T) {
 	if !strings.Contains(textOut.String(), "Grade A (100/100)") {
 		t.Fatalf("unexpected text output:\n%s", textOut.String())
 	}
+	bpData, err := os.ReadFile(filepath.Join(repo, "blueprint.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(repo, "blueprint.json")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := Run([]string{"--repo", repo, "--home", emptyHome, "--strict"}, &out, &errBuf); code != 0 {
+		t.Errorf("optional blueprint and integration must not block strict project checks: %d %s", code, errBuf.String())
+	}
+	write(repo, "blueprint.json", "{broken")
+	if code := Run([]string{"--repo", repo, "--home", emptyHome, "--strict"}, &out, &errBuf); code != 1 {
+		t.Errorf("invalid project policy must fail strict: %d", code)
+	}
+	write(repo, "blueprint.json", string(bpData))
 
 	// F12: unrelated JSON string containing "megapowers" must NOT earn full Enforcement Guardrails credit.
 	fakeHome := t.TempDir()
@@ -107,6 +123,48 @@ func TestAuditEmptyVsReadyRepo(t *testing.T) {
 	for _, p := range repFake.Pillars {
 		if p.ID == "harness_guardrails" && p.Status == "pass" {
 			t.Fatalf("F12: unrelated string containing megapowers must not pass harness_guardrails: %+v", p)
+		}
+	}
+}
+
+func TestStructuralOnlyAndStrict(t *testing.T) {
+	repo, home := t.TempDir(), t.TempDir()
+	for file, data := range map[string]string{"package.json": `{"scripts":{"test":"exit 1"}}`, "empty.test.js": ""} {
+		if err := os.WriteFile(filepath.Join(repo, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"--repo", repo, "--home", home}
+	var out, stderr bytes.Buffer
+	if code := Run(args, &out, &stderr); code != 0 {
+		t.Fatal(code)
+	}
+	for _, want := range []string{"Project signals", "Local integration", "not run", "optional", "25/100"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in %s", want, out.String())
+			break
+		}
+	}
+	out.Reset()
+	if code := Run(append(args, "--strict", "--json"), &out, &stderr); code != 1 || !json.Valid(out.Bytes()) || !strings.Contains(out.String(), `"checks_run": false`) {
+		t.Errorf("strict must still emit a structural report: %d %s %s", code, out.String(), stderr.String())
+	}
+}
+
+func TestAlternativeSignals(t *testing.T) {
+	repo := t.TempDir()
+	for _, name := range []string{"pom.xml", "Jenkinsfile", ".gitignore", "src/WidgetTest.java"} {
+		file := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("placeholder"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []Pillar{checkQualityGates(repo), checkCISecurity(repo), checkTestSuite(repo)} {
+		if p.Status != "pass" {
+			t.Errorf("missing structural signal %s", p.ID)
 		}
 	}
 }

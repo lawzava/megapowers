@@ -43,7 +43,7 @@ claude --plugin-dir plugins/megapowers plugin details megapowers
 claude --plugin-dir plugins/megapowers-factory plugin details megapowers-factory
 ```
 
-Before promoting any of the 8 new *experimental* skills in
+Before promoting any *experimental* skill in
 `plugins/megapowers/skills/catalog.json` to `stable`, run BOTH activation and
 per-skill behavioral evaluations (note: paid API usage; approve budget and
 model before running):
@@ -61,13 +61,13 @@ model before running):
      --harness opencode --model 'openai/gpt-6.2-sol-fast#high' \
      --cases evals/studies/trigger-recall/cases.json \
      --gates evals/studies/trigger-recall/gates.json \
-     --reps 3 --actor-timeout 4m --out "$TMPDIR/trigger-recall-22"
+     --reps 3 --actor-timeout 4m --out "$TMPDIR/trigger-recall-X.Y.Z"
    ```
    OpenCode trigger-recall runs are report-only in `gates.json` (only Claude
    enforces gates automatically), so inspect and resolve any report-only gate
    violations before promoting skills.
-2. **Per-skill behavioral cases with acceptance oracles:** the existing 6
-   native smoke cases in `evals/native/` do not cover the 8 newly added skills.
+2. **Per-skill behavioral cases with acceptance oracles:** the existing
+   native smoke cases in `evals/native/` do not cover every skill.
    Author and run paired `installed-ab` behavioral cases (with hidden oracles
    and explicit acceptance criteria) for each experimental skill being promoted,
    and run `claude plugin eval` on a staged copy of `plugins/megapowers` +
@@ -84,7 +84,7 @@ model before running):
 | OpenAI Plugins Directory | `go run ./scripts/cmd/maintainer directory-edition --out "$TMPDIR/megapowers-directory"` | Produces deterministic `megapowers-X.Y.Z.zip` (100% passive skills-only ZIP drawn from `plugins/megapowers` with `.codex-plugin/plugin.json`). Upload manually in the OpenAI portal; directory acceptance is external and unverified locally. |
 | Anthropic Plugin Directory (passive core) | `plugins/megapowers` (zero code, zero hooks, zero MCPs) | Submit the passive core for Claude.ai/Cowork and Claude Code discovery. Local `claude plugin validate --strict plugins/megapowers` checks manifest structure only; external directory acceptance and Cowork runtime behavior remain unverified until submitted and tested. |
 | Claude Code marketplace companion | `plugins/megapowers-factory` via `.claude-plugin/marketplace.json` | Optional Claude Code only companion containing executable hook wrapper scripts (not for Claude.ai/Cowork). Local `claude plugin validate --strict` verifies structure only. |
-| `skills.sh` | `npx skills add lawzava/megapowers` | Discovers only the 22 `SKILL.md` files under `plugins/megapowers/skills/` (extras use `GUIDE.md`; `megapowers-factory` has no `skills/`). |
+| `skills.sh` | `npx skills add lawzava/megapowers` | Discovers only the `SKILL.md` files under `plugins/megapowers/skills/` (extras use `GUIDE.md`; `megapowers-factory` has no `skills/`). |
 | npm | `npm publish --access public` on `@megapowers/cli-*`, `packages/cli`, `packages/opencode-megapowers` | Publish platform binary packages first, then root `megapowers` and `opencode-megapowers`. |
 | Homebrew tap | Push rendered `megapowers.rb` from `$TMPDIR/dist` to `lawzava/homebrew-tap` | Verify `brew install lawzava/tap/megapowers && megapowers ready --repo .`. |
 
@@ -93,3 +93,10 @@ model before running):
 After tagging and publishing `vX.Y.Z`, verify `.github/workflows/release.yml`
 attestation passed and run exact-tag install smoke against the public ref (see
 [evals/studies/install-smoke/README.md](../evals/studies/install-smoke/README.md)).
+
+Record the host version, resolved revision, fresh-session skill activity
+and removal result separately from manifest checks. Try both
+[no-checkout tasks](../README.md#try-it-without-a-checkout) with synthetic
+inputs. For each optional integration advertised as tested, verify a scoped
+preview, apply, restart, observed event, undo and restart in an isolated
+profile. Publish gaps explicitly. Don't infer live coverage from `doctor`.

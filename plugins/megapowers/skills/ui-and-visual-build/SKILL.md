@@ -5,9 +5,8 @@ description: "Build or redesign frontend UI components, layouts, and interaction
 
 # UI and Visual Build
 
-Ground every screen in the repository's existing design system and tokens
-before writing markup or CSS. Never invent a parallel styling system or
-generic AI aesthetic.
+Reuse the existing design system. In a blank project, define one from a
+coherent visual reference. Keep one documented system throughout.
 
 ## Ground layout and hierarchy
 
@@ -19,20 +18,23 @@ generic AI aesthetic.
 - Design for real content lengths: long names, zero items, ten thousand items,
   missing avatars, and narrow mobile viewports (`375px`, `768px`, `1440px`).
 
-## Cover every interaction state
+## Cover reachable states
 
-Every view or component must handle:
+A static badge needs no request lifecycle. For a local seating mockup,
+exercise seat selection and label availability as simulated. Before adding
+shared bookings, define who can reserve seats, how to prevent double bookings
+and how to recover a failed reservation. Test and review those guarantees.
+
+For accessibility, use semantic markup, visible focus, keyboard navigation, labels
+and WCAG AA contrast. For a live request, cover applicable states:
 
 1. **Loading:** skeleton or non-jarring progress state without layout shift.
 2. **Empty:** clear explanation and single next action.
 3. **Error:** actionable message with retry path, preserving user input.
 4. **Disabled and pending:** prevent double-submit on async mutations.
-5. **Accessibility:** semantic HTML landmarks, visible focus rings, keyboard
-   navigation, labels for every input/icon button, and WCAG AA contrast.
 
 ## Verify in a real browser
 
 Static builds and unit tests do not prove layout, overflow, or runtime
-rendering. Before claiming UI work complete, exercise the live rendered view
-across target viewports, check console and network errors, and capture fresh
-visual evidence (see [visual build checklist](references/ui-checklist.md)).
+rendering. Inspect the live result and drive changed interactions. For shipping
+screens, use the [visual build checklist](references/ui-checklist.md).

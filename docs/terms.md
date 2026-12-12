@@ -2,7 +2,7 @@
 
 Effective date: 2026-11-16
 
-These terms cover the megapowers plugin and its skills.
+These terms cover the passive megapowers plugin and its skills.
 
 ## License
 
@@ -20,6 +20,10 @@ The skills are guidance for an agent. They do not enforce behavior, and they
 do not replace your own review. Use your agent product's permission system,
 an OS sandbox, and least-privilege credentials for enforcement. See
 [SECURITY.md](../SECURITY.md).
+
+The [optional local checks](install.md#optional-local-checks) run code
+separately. They cover selected events and can miss actions. They don't
+provide a sandbox, an approval grant or proof that a change is safe.
 
 ## Your responsibility
 

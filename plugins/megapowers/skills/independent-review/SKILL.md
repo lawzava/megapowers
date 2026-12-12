@@ -30,8 +30,9 @@ unreviewed parts as gaps.
 Check briefs and accessible files for secrets and disclosure scope before
 sending anything off-machine, including through native review. Exclude secrets
 and unrelated local content. Follow user instructions and existing permission
-rules for sending to the selected reviewer. A bound or instruction-named
-reviewer is pre-approved within its stated scope. Dispatch without asking
+rules for sending to the selected reviewer. Selection alone grants no right
+to share project contents. A standing grant can make review pre-approved
+for a specific reviewer, project and material. Dispatch without asking
 again when that authority covers the review. Ask when required authority is
 missing or disclosure exceeds the approved scope. Honor denials and report
 permission or provider stalls.

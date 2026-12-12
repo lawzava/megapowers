@@ -2,8 +2,9 @@
 
 ## Scope
 
-This repository publishes harness-neutral Agent Skills in one optional
-`megapowers` plugin. Claude Code and Codex remain the tested install targets;
+This repository publishes harness-neutral Agent Skills in the passive
+`megapowers` core and a separate optional `megapowers-factory` companion
+for Claude Code. Claude Code and Codex remain the tested core install targets;
 the skills and their supporting files may be copied into other skill-loading
 harnesses. Harness-specific bindings and hooks belong in the user's local
 setup, not in the shared skill bodies. The read-only `session-mine` tool reads only
@@ -53,7 +54,7 @@ condition, or measurement.
   (at most 1024 characters), as plain text.
   Explicit-only Codex policy belongs in
   `agents/openai.yaml`. Use no `when_to_use`; put trigger phrases in `description`.
-  The shipped plugin contains no executable code, hooks or MCP entries.
+  The core plugin contains no executable code, hooks or MCP entries.
   Quote YAML values containing colons. Components remain at
   plugin root under `skills/`.
 - Keep judgment in skills and deterministic policy in tests or tools. Required

@@ -1,5 +1,10 @@
 # Install megapowers
 
+For skills alone, choose [Claude Code](#claude-code) or [Codex](#codex).
+Then start a fresh session and [try a task](../README.md#try-it-without-a-checkout).
+[Try without installing](#developing-this-repository) · [Tested versions](harness-support.md) ·
+[Remove](#uninstall) · [Privacy](privacy.md) · [Optional local checks](#optional-local-checks)
+
 megapowers supports current Claude Code and Codex. Install it through one
 channel per harness so each skill registers once. Register the marketplace at
 the `release` branch: that branch only fast-forwards to signed release tags, so
@@ -19,45 +24,13 @@ not installed plugin content.
 
 ## Claude Code
 
-Install the passive core plugin (`megapowers`, 22 skills, zero code) from the
+Install the passive core plugin (`megapowers`, skills only) from the
 attested `release` branch:
 
 ```bash
 claude plugin marketplace add lawzava/megapowers@release
 claude plugin install megapowers@megapowers
 ```
-
-Optional: install the active software-factory companion (`megapowers-factory`,
-which depends on `megapowers`) for deterministic hooks, `/ready`, `/factory`,
-`/verify`, `/sync`, `/review`, and the read-only `verifier` subagent:
-
-```bash
-claude plugin install megapowers-factory@megapowers
-```
-
-Bootstrap the enforcement binary for `megapowers-factory` (whose hooks run in
-`--ask` mode by default: `PreToolUse` requests confirmation on shell/edit
-guards, `Stop` emits advisory `additionalContext` on dirty code lacking a fresh
-passing verification check, and `SessionStart`/`PostCompact` emit the 3-line
-factual anchor; standalone `megapowers init` supports `--mode ask`,
-`--mode block` for hard blocking, and `--mode advisory` for advisory context
-only):
-
-- **Fresh setup (no prior standalone Claude hooks):**
-  ```bash
-  go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
-  ~/.config/megapowers/bin/megapowers init --binary-only
-  ```
-- **Migrating from prior standalone `megapowers init` Claude hooks:** if
-  `megapowers-factory` is enabled in user-level `~/.claude/settings.json` and
-  you want auto-configuration across detected harnesses, run
-  `~/.config/megapowers/bin/megapowers init` (without `--harness claude`) to
-  prune the 6 duplicate managed Claude hook pairs automatically (note: auto
-  `init` also configures any other detected harnesses on the machine;
-  `--binary-only` alone does not remove previously wired hooks). If the
-  companion is enabled only at project/local scope, or you do not want other
-  harnesses touched, remove the standalone managed Claude hook entries from
-  `~/.claude/settings.json` manually and run `--binary-only`.
 
 Verify registration:
 
@@ -102,7 +75,7 @@ session-wide Codex output style.
 
 ## OpenCode
 
-OpenCode uses a copy/path install or HTTP skill catalog, not a plugin install.
+For passive skills, use a copy/path install or HTTP skill catalog, not a plugin install.
 The primary route is the release catalog. Add it to the `skills` array in
 `opencode.json`:
 
@@ -131,7 +104,7 @@ supporting files, not the repository-only Claude Code output style. The
 [OpenCode skills documentation](https://opencode.ai/docs/skills/) defines the
 `skills` array and HTTP catalog format.
 
-## Agent Plugins 1.0, `skills.sh`, Claude.ai/Cowork, and Antigravity
+## Other skill loaders
 
 - **Agent Plugins 1.0:** `plugins/megapowers/plugin.json` follows the closed
   [Agent Plugins 1.0 schema](https://agent-plugins.org/schemas/1.0.0/plugin.schema.json)
@@ -148,29 +121,94 @@ supporting files, not the repository-only Claude Code output style. The
   `incident-and-triage` are authored for shell-free use; live Cowork runtime
   behavior remains unverified until tested in Cowork, and Cowork has no Tier 2
   enforcement adapter).
-- **Cursor and unified CLI (`cmd/megapowers`):** build the single-binary CLI
-  from this checkout (`go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers`).
-  If `megapowers-factory` is not installed, run
-  `~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor`.
-  If `megapowers-factory` already owns Claude Code hooks, omit `claude`
-  (`--harness codex,cursor`) so Claude hooks are not registered twice. Run
-  `~/.config/megapowers/bin/megapowers ready --repo .` to grade any repository
-  across 8 factory pillars and `~/.config/megapowers/bin/megapowers doctor` to
-  audit local setup. See [packages/cli/README.md](../packages/cli/README.md).
-- **OpenCode V2 deterministic plugin:** see
-  [packages/opencode-megapowers/README.md](../packages/opencode-megapowers/README.md)
-  for checkout-local plugin registration with shell/bypass guards, bar-guard,
-  session receipts, runaway loop protection, and compaction anchoring.
-- **Antigravity (`agy`):** install the passive 22-skill core with
+- **Antigravity (`agy`):** install the passive core from the checkout root with
   `agy plugin install ./plugins/megapowers` (or `npx skills add lawzava/megapowers`).
-  Add optional Tier 2 enforcement hooks via
-  `~/.config/megapowers/bin/megapowers init --harness antigravity` (merges a
-  `"megapowers"` entry into `~/.gemini/config/hooks.json` without disturbing
-  existing hooks; use `--mode block` to enable blocking `Stop` verification).
-- **Optional deterministic enforcement:** the shipped core plugin stays 100%
-  passive and code-free. Opt-in hooks and adapters live in `cmd/megapowers`,
-  `plugins/megapowers-factory`, `packages/opencode-megapowers`, and
-  [extras/enforcement/](../extras/enforcement/README.md).
+
+These are portability paths, not additional tested marketplace installs.
+
+## Optional local checks
+
+Skip this section for skills alone. The examples below use the **source
+checkout**, not necessarily the latest released CLI. Check your version's
+`go run ./cmd/megapowers init --help` first. Use a reviewed checkout root,
+Go 1.25+ and a trusted shell.
+Inspect without installing:
+
+```bash
+go run ./cmd/megapowers ready --repo .
+go run ./cmd/megapowers doctor
+```
+
+`ready` reports project signals. Tests, builds and CI did not run. `doctor`
+reports local configuration, **not** live hook delivery. Both can exit 0 with
+warnings. See [strict mode](../packages/cli/README.md).
+
+### Choose one Claude Code hook owner
+
+For commands, a verifier and executable hooks, use the
+[optional companion](../plugins/megapowers-factory/README.md). Check for
+existing Claude hooks at every scope first. [Undo standalone hooks](#remove-local-checks)
+before switching. Preview the binary copy:
+
+```bash
+go run ./cmd/megapowers init --binary-only --dry-run
+```
+
+If the destination is right, install the binary, then the companion alongside
+the core at the same scope. The copy can replace a prior binary. It neither
+edits hook settings nor puts `megapowers` on PATH.
+
+```bash
+go run ./cmd/megapowers init --binary-only
+"$HOME/.config/megapowers/bin/megapowers" doctor
+claude plugin install megapowers-factory@megapowers
+claude plugin list --json
+```
+
+Restart Claude Code. Check the resolved binary and session-start output.
+If missing, the wrapper warns at session start but otherwise skips checks.
+Run `/ready` in a disposable project and compare its output with the direct
+CLI. This tests that command, not every hook.
+
+### Standalone hooks instead
+
+These are **user-level** changes, not scoped to the current project.
+Review your config and save a private backup. Select one host and preview
+both the binary copy and the settings change. Example for Codex:
+
+```bash
+go run ./cmd/megapowers init --harness codex --mode advisory --dry-run
+```
+
+If the paths and mode are correct, apply the same selection:
+
+```bash
+go run ./cmd/megapowers init --harness codex --mode advisory
+"$HOME/.config/megapowers/bin/megapowers" doctor
+```
+
+`advisory` requests warnings, `block` can deny matched actions and `ask`
+requests confirmation **where supported**. Without `--mode`, Codex uses a
+blocking Bash pre-check and advisory Stop, not Claude's confirmation mode.
+See [host differences and paths](harness-support.md#installation-diagnostics).
+Don't use bare `init` for a single host: it can update several detected
+hosts and prune standalone Claude hooks when the companion is enabled.
+
+**OpenCode V2:** follow the [checkout registration and undo](../packages/opencode-megapowers/README.md).
+Use `--harness opencode --opencode-package` with an absolute package directory.
+Keep that checkout available. Registration is separate from the passive catalog.
+Don't add a second entry to repair a disabled, custom or unresolved one.
+
+**After setup:** Adding `--json` to the same scoped `init` command emits an
+action report even on partial failure. Add `--json` to the original command,
+not a second run. Read each reported step and compare the actual files with
+your backup. Restart the host. Check the host event log for one invocation
+on a harmless supported action. Treat absent evidence as unverified. A
+successful exit can include skipped hosts. Writes are sequential, not a
+transaction: if a later step fails, keep the output, inspect earlier writes,
+fix the reported problem and preview the same selection again, or undo only
+the completed changes. For an interrupted OpenCode registration, retry with
+the same package path and mode so the ownership receipt matches.
 
 ## Developing this repository
 
@@ -186,13 +224,19 @@ claude --plugin-dir plugins/megapowers
 Codex, with a separate `CODEX_HOME` so the release install stays untouched:
 
 ```bash
-export CODEX_HOME="$TMPDIR/codex-megapowers-dev"
-codex plugin marketplace add "$PWD"
-codex plugin add megapowers@megapowers
+(
+  set -e
+  CODEX_HOME=$(mktemp -d "${TMPDIR:-/tmp}/codex-megapowers.XXXXXXXX")
+  export CODEX_HOME
+  printf 'Isolated Codex home: %s\n' "$CODEX_HOME"
+  codex plugin marketplace add "$PWD"
+  codex plugin add megapowers@megapowers
+)
 ```
 
 The local marketplace is `.agents/plugins/marketplace.json`. The new home
-needs its own `codex login`.
+needs its own login. Use `CODEX_HOME=/path/printed/above codex login` and
+`CODEX_HOME=/path/printed/above codex` with the printed directory.
 
 Regenerate the OpenCode catalog after changing shipped files or versions:
 
@@ -252,6 +296,12 @@ git -C "megapowers-$release_tag" status --short
 
 ## Update
 
+Updating skills doesn't update a separately copied binary or a checkout
+used by OpenCode. Review those sources separately, preview the original
+`init` selection with `--dry-run`, then reapply if approved. Recheck
+registrations and mode after restarting. Existing OpenCode options are
+preserved, not rewritten to match new flags.
+
 The repository-only [upgrade guide](../extras/skills/upgrading-megapowers/GUIDE.md)
 can guide an agent-driven update; it is not installed with the plugin. It
 inventories the installed version, enabled state, source, scope, pins, local edits, duplicates,
@@ -271,7 +321,9 @@ Two rules from it apply to any manual update:
 - After a marketplace refresh, require the reported `HEAD` to equal the
   approved release commit before registering the new snapshot.
 
-After upgrading from v0.45.x and closing old sessions, the compiled runner cache under `<user cache dir>/megapowers-hooks` and Codex hook-trust entries are unused and safe to delete.
+After upgrading from v0.45.x and closing old sessions, check whether you
+still need the old runner cache under `<user cache dir>/megapowers-hooks`.
+Remove only obsolete trust entries for that runner, not current Codex hooks.
 
 Restart before expecting new guidance. Do not delete an older cache while a
 live session may still use it. A pinned local checkout changes only when you
@@ -279,7 +331,9 @@ deliberately replace or update that checkout.
 
 ## Uninstall
 
-Claude Code:
+Remove the [optional checks](#remove-local-checks) first if installed.
+Match the original install scope. Remove the marketplace only if nothing
+else relies on it. Claude Code:
 
 ```bash
 claude plugin uninstall megapowers@megapowers
@@ -293,14 +347,57 @@ codex plugin remove megapowers@megapowers
 codex plugin marketplace remove megapowers
 ```
 
-The `autonomous-run` skill may create ignored `.megapowers/run/<id>/` state in a
-project. Plugin removal does not delete that project history.
+For OpenCode skills remove only the catalog URL or directory you added.
+For copies, remove only those copied skills or use the original installer's
+removal flow. Deselect manual output styles before removing your copy.
+Restart and check registration again. Removal doesn't erase
+[local history](privacy.md#local-records).
+
+### Remove local checks
+
+For the Claude Code companion, disable it in the plugin manager or remove
+it **before** uninstalling the core:
+
+```bash
+claude plugin uninstall megapowers-factory@megapowers
+```
+
+For standalone hooks, preview one explicit host at a time. Use the same
+home and binary directory as installation. Example:
+
+```bash
+"$HOME/.config/megapowers/bin/megapowers" init --undo --harness codex --dry-run
+```
+
+Check the target against your backup. If correct:
+
+```bash
+"$HOME/.config/megapowers/bin/megapowers" init --undo --harness codex
+"$HOME/.config/megapowers/bin/megapowers" doctor
+```
+
+Undo targets recognized entries, not a full settings restore. Inspect the
+[host files](harness-support.md#installation-diagnostics). For edited or
+manual entries compare the exact executable, event, matcher and options
+against the backup. Remove only your own entries, not entire event groups
+or files. OpenCode undo needs one unchanged matching entry and receipt.
+If ambiguous, follow [manual recovery](../packages/opencode-megapowers/README.md).
+
+Restart and verify the host no longer invokes those checks. Undo leaves the
+binary in place. Only after checking all hosts and overrides, remove your
+own copy of `~/.config/megapowers/bin/megapowers` or use the package
+manager that installed it. Don't delete the enclosing config directory.
 
 ## Validate a checkout
 
 ```bash
 scripts/validate.sh
-bash evals/run-all.sh --json results.jsonl
+(
+  set -e
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/mp-evals.XXXXXXXX")
+  bash evals/run-all.sh --json "$scratch/results.jsonl"
+  go run evals/score.go --strict "$scratch/results.jsonl"
+)
 claude plugin validate --strict .claude-plugin/marketplace.json
 claude plugin validate --strict plugins/megapowers
 claude plugin validate --strict plugins/megapowers-factory

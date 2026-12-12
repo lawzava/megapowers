@@ -1,7 +1,7 @@
 {
   "name": "megapowers",
-  "version": "0.61.2",
-  "description": "Passive 22-skill workflow plugin for Claude Code, Codex, and Agent Skills harnesses: engineering, software factory readiness, verification, safe effects, independent review, and zero-shell business ops.",
+  "version": "0.62.0",
+  "description": "Find the cause of a bug, verify the last edit and turn notes into decisions. 22 passive skills, no hooks.",
   "author": {
     "name": "lawzava"
   },
@@ -21,8 +21,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "megapowers",
-    "shortDescription": "Passive 22-skill engineering and business workflow catalog.",
-    "longDescription": "22 passive task-level skills for software engineering, factory readiness, API/data contracts, UI build, security and release checklists, TDD, debugging, verification, safe external effects, independent review, orchestration, autonomous runs, and zero-shell business operations (decisions, meetings, incident triage, work syncs, prose). Uses native agents, goals, and permissions.",
+    "shortDescription": "Diagnose bugs, verify changes and draft decisions.",
+    "longDescription": "Use 22 passive skills to reproduce a bug, test the fix, identify what remains unverified or turn meeting notes into decisions and owners. Uses your agent's existing tools and permissions. No executable hooks.",
     "developerName": "lawzava",
     "category": "Developer Tools",
     "capabilities": [

@@ -1,7 +1,22 @@
 # Contributing
 
-megapowers accepts small, measured changes to one plugin for current Claude Code
-and Codex.
+Keep changes small. The passive core targets Claude Code and Codex.
+Executable integrations ship separately.
+
+## Report a missed check or unnecessary work
+
+Describe one recent task. Use synthetic data and remove identifiers, private
+paths, credentials and customer content. Don't post raw traces. For security
+issues use [private reporting](SECURITY.md).
+
+```text
+Host/version, model, plugin version, optional hooks and mode:
+Smallest prompt and starting state:
+Expected result or action that should have stopped:
+What happened instead (skill loaded, if observed):
+How I noticed, what I corrected, and time or extra steps it cost:
+One check that would catch the difference:
+```
 
 ## Before a pull request
 
@@ -9,7 +24,12 @@ Run the deterministic checks:
 
 ```bash
 scripts/validate.sh
-bash evals/run-all.sh --json results.jsonl
+(
+  set -e
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/mp-evals.XXXXXXXX")
+  bash evals/run-all.sh --json "$scratch/results.jsonl"
+  go run evals/score.go --strict "$scratch/results.jsonl"
+)
 ```
 
 Then add the evidence the change needs. An "oracle" below is the check that
@@ -27,8 +47,11 @@ A runner selftest proves mechanics only. It is not behavioral evidence.
 
 ## Scope
 
-- Keep the marketplace at exactly one plugin. `skills/catalog.json` is the
-  skill inventory; tests and docs derive counts from it and never restate them.
+- Keep Codex core-only. Claude Code also lists the optional companion.
+  [The catalog](plugins/megapowers/skills/catalog.json) is the single source
+  for skill inventory and maturity. Tests and docs derive current counts
+  from it and never restate them. Update the [job map](README.md#skills)
+  when a skill or its status changes.
 - Keep skills portable across harnesses. Harness-specific mechanics belong in
   a narrow adapter or at a documented provider boundary.
 - Prefer the agents, goals, permissions, worktrees, memory, and browser tools

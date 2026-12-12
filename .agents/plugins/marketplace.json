@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "megapowers",
-      "description": "Task-level workflow skills for planning, implementation, debugging, verification, and review.",
+      "description": "Find the cause of a bug, verify the last edit and turn notes into decisions. 22 passive skills, no hooks.",
       "source": {
         "source": "local",
         "path": "./plugins/megapowers"

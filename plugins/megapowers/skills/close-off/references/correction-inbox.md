@@ -1,6 +1,7 @@
 # Local correction inbox
 
-Use the inbox when a complex session or an explicit user correction ("remember
+Only where local retention is authorized, use the inbox when a complex
+session or an explicit user correction ("remember
 this", repeated friction) taught a lesson and the project designates no
 learning surface such as `lessons.jsonl`, a lessons section, or native memory.
 An ordinary shared instruction file is not a learning surface unless the

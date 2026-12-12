@@ -23,10 +23,10 @@ with or without a code repository.
 Extract only durable outputs from transcripts, notes, or recordings; skip
 chronological blow-by-blow summaries:
 
-1. **Decisions made:** exact choice, rationale, and who approved it.
+1. **Decisions made:** exact choice, rationale, and who approved it. Say
+   when no decision was reached. A suggestion assigns nobody.
 2. **Action items:** concrete deliverable, single named owner, and explicit
-   due date (mark missing owners or dates `TBD - confirm with <person>` rather
-   than inventing them).
+   due date. Mark missing owners or dates `TBD`; never invent them.
 3. **Open risks and parking lot:** unresolved items, who owns follow-up, and
    when they revisit.
 

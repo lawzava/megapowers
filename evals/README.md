@@ -18,6 +18,11 @@ recovery with a real harness and grades it deterministically. It has one arm
 and no control, so it is report-only evidence that recovery works, not an
 efficacy comparison.
 
+The [restraint pilot](./studies/restraint-pilot/README.md) plans and scores
+a separate manual comparison of bare host, pinned current core and revised
+core. Its public tasks and synthetic smoke exercise the method only. They
+are not a holdout, measured results or a release gate.
+
 ## Deterministic regressions
 
 Run the bounded suite:

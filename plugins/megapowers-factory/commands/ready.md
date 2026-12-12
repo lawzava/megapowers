@@ -4,6 +4,13 @@ description: Run the 8-pillar Megapowers Factory Readiness audit and print an A-
 
 Run a Factory Readiness audit on the current repository:
 
-1. If `~/.config/megapowers/bin/megapowers` or `megapowers` is available, run `megapowers ready --repo .`.
-2. Otherwise inspect the 8 pillars directly: Agent Map (`AGENTS.md`/`CLAUDE.md` <=120 lines), Delivery Blueprint (`blueprint.json`), Arch & Lint Boundaries (`.archlint.json` or repo linter), Deterministic Gates, CI & Security Hygiene, Automated Test Suite, Enforcement Guardrails, and Git Worktree Readiness.
-3. Report the A-F grade, each failing or warning pillar, and the exact smallest remediation commands. Do not modify files unless the user asks.
+```sh
+cli="${MEGAPOWERS_BIN:-}"
+if [ ! -x "$cli" ]; then cli="${HOME:-}/.config/megapowers/bin/megapowers"; fi
+if [ ! -x "$cli" ]; then
+  cli=$(command -v megapowers) || { echo "Megapowers binary missing; audit not run" >&2; exit 1; }
+fi
+"$cli" ready --repo .
+```
+
+If missing, ask for the absolute path to the installed CLI in `MEGAPOWERS_BIN`. No Go checkout or hook installation is required. Report project signals separately from optional integration. The legacy grade measures file and configuration presence, not test results. Suggest the smallest fixes for warnings or missing signals. Do not modify files unless asked.

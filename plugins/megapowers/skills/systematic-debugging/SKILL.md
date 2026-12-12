@@ -19,6 +19,8 @@ path and measurement access are available, not for a timeout report alone.
 Retrieve raw diagnostics behind filtered or truncated output. Missing or
 incomplete evidence leaves diagnosis inconclusive. Redact secrets before
 quoting; never repeat a side effect just to recover output.
+For example: "The chart froze once. Without a trace or a safe reproduction,
+I can't tell whether the query or rendering stalled."
 
 Inspect callers and shared invariants before choosing the fix location. Cover
 sibling paths affected by the same cause, including unreported paths. Fix the

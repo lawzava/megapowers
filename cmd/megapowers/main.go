@@ -18,7 +18,7 @@ import (
 )
 
 // Version is overridden at release build time via -ldflags "-X main.Version=...".
-var Version = "0.61.2"
+var Version = "0.62.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -63,12 +63,12 @@ Usage:
   %s <command> [flags]
 
 Commands:
-  init        Detect harnesses, install binary under ~/.config/%s/bin/, wire absolute-path hooks, run doctor and ready
-  doctor      Verify installed binary, harness hooks, blueprint.json, and local toolchain
+  init        Preview with --dry-run, select --harness or --binary-only (~/.config/%s/bin/); --undo removes managed registrations
+  doctor      Inspect binary, hook configuration, blueprint.json, and tool paths (not live enforcement)
   enforce     Run deterministic PreToolUse, PostToolUse, bar-guard, Stop, or PostCompact hook
   scopecheck  Verify all changed files in a worktree stay within owned globs
   blueprint   Validate blueprint.json and classify diff risk tier (Tier 0/1/2)
-  ready       Run the 8-pillar Factory Readiness audit and print an A-F scorecard
+  ready       Inspect project signals and local integration (no test execution; --strict for CI)
   version     Print CLI version
 `, b.CLI, b.DisplayName, b.CLI, b.Slug)
 }

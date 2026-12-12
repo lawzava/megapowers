@@ -2,8 +2,8 @@
 
 ## Pre-ship visual checks
 
-1. Render the live page at `375x812` (mobile), `768x1024` (tablet), and
-   `1440x900` (desktop); verify zero horizontal overflow and zero clipped text.
+1. Render supported widths (e.g. `375x812`, `768x1024`, `1440x900` for a
+   responsive release) and reachable states. Check overflow and clipped text.
 2. Tab through all interactive controls with keyboard only; verify focus order
    and Escape/Enter behavior on modals and menus.
 3. Check browser console and network tab for uncaught exceptions, React/Vue

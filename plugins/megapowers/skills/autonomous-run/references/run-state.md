@@ -1,6 +1,7 @@
 # Run state
 
-Use normal file and Git tools to maintain `.megapowers/run/<id>/`.
+For resumable goals needing portable records, use normal file and Git tools
+to maintain `.megapowers/run/<id>/` where local writes are permitted.
 Keep it outside version control with a local exclude entry. Refuse to overwrite
 an existing run. Keep the charter, checkpoint, append-only journal, and handoff
 private. If files cannot be written, keep the charter and latest checkpoint
@@ -21,7 +22,7 @@ in the conversation.
   and report it instead of silently restarting its count.
 - Check that each implementer or verifier brief names every done criterion
   without changing its meaning. A matching ID alone is insufficient.
-- Keep holdout scenarios outside the repository and worktree. Record their
+- If using holdout scenarios, keep them outside the repository and worktree. Record their
   canonical location and a SHA-256 manifest of relative paths and contents.
   Reject empty sets, symlinks and non-regular files. Compare the manifest on
   resume. Rebaseline only with user approval, recording a high-risk decision.

@@ -11,15 +11,16 @@ surfaces.
 
 ## Gather live state first
 
-Check primary sources before summarizing: active threads (top-level and replies),
+Check relevant, accessible primary sources within scope: active threads (top-level and replies),
 issue trackers, calendars, documents, and recent repository or deployment state.
 Never treat yesterday's summary, an unsent draft, or a status file as current
 state. Distinguish what changed since the last sync from unchanged background.
-Name every source checked and every channel or tool that was unreachable.
+For absence claims, name the sources checked and any inaccessible relevant
+sources. Otherwise mention gaps only when they affect confidence.
 
 ## Structure by operator action
 
-Lead with what needs the reader's attention now, in four buckets:
+Lead with what needs attention. Omit empty sections:
 
 1. **Decisions needed:** each open choice, the recommended option, the tradeoff,
    who is waiting, and any deadline.
@@ -28,7 +29,7 @@ Lead with what needs the reader's attention now, in four buckets:
 3. **Verified progress:** completed work backed by a live link, artifact, or
    observed state; omit noise and unchanged items.
 4. **Open commitments:** carried-forward follow-ups with owner and due date;
-   drop an item only after observing completion in its primary source.
+   retire items on evidence of completion or cancellation.
 
 ## Separate certainty and keep drafts safe
 

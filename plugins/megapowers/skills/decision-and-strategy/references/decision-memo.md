@@ -1,10 +1,10 @@
 # Decision memo template
 
-## Canonical example
+## Example with illustrative estimates
 
 ```markdown
 Decision: Adopt annual billing default on self-serve checkout (Owner: VP Product, Due: 2026-05-15)
-Type: Two-way door (reversible via feature flag in <1h; affects new signups only)
+Reversal: A flag restores the old default for future signups. Existing charges still stand.
 Recommendation: Option B (annual default with visible monthly toggle)
 
 | Criterion | Option A (status quo) | Option B (annual default) | Option C (annual only) |

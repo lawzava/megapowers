@@ -1,5 +1,9 @@
 # Meeting pre-read and recap templates
 
+"A later support shift could help. Let's revisit after the survey."
+
+Recap: A later shift remains open pending survey results. No owner assigned.
+
 ## Canonical recap example
 
 ```markdown

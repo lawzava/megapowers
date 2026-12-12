@@ -5,6 +5,30 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## 0.62.0 - 2026-12-12
+
+### Changed
+
+- Core skills now distinguish routine work from consequential changes.
+  They give agents explicit stopping points for settled decisions and
+  verified no-ops without dropping required checks.
+- Skill trigger descriptions stay unchanged pending live tests, including
+  for changes to config defaults and replies to PR reviews.
+- Selecting or configuring a reviewer no longer counts as permission to
+  share project material. Use an applicable disclosure grant or ask first.
+- The [install guide](docs/install.md) separates passive skills from
+  executable checks. `init` supports scoped undo and explicit OpenCode
+  package registration. `ready` separates project signals from optional
+  integration. `doctor` reports configuration, not live execution.
+
+### Added
+
+- Two no-checkout tasks and a [CSV preview walkthrough](docs/field-guide.md)
+  with a runnable synthetic example and regression test.
+- An [offline restraint pilot](evals/studies/restraint-pilot/README.md)
+  plans and scores manual comparisons. Its synthetic smoke test checks
+  scoring, not skill effectiveness.
+
 ## 0.61.2 - 2026-12-11
 
 ### Changed
@@ -93,7 +117,7 @@ semver.
   skills total 3,289 description characters / 3,664 name+description characters
   / ~983 always-on Claude Code `2.1.332` `plugin details` tokens vs ~891 on
   `main` `46bddf8`, with 0 lexical overlaps >= 0.15 Jaccard; see
-  [Context Cost](./README.md#context-cost) for counting methods, reproduction
+  [Context Cost](./docs/advanced/pack-comparison.md#context-cost-2026-12-10) for counting methods, reproduction
   commands, and the runtime 3-line `additionalContext` anchor emitted by `megapowers-factory`
   `SessionStart`/`PostCompact` hooks), restructured `autonomous-run` and
   `safe-effects`, and moved maintainer-only eval/source notes out of

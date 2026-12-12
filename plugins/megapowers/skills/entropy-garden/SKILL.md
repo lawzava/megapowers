@@ -13,7 +13,8 @@ that alter public contracts.
 
 Pick one bounded maintenance class per PR or pass so review stays mechanical:
 
-- **Doc and link drift:** verify every command, flag, path, and relative link
+- **Doc and link drift:** check the changed target. For a full audit,
+  verify every command, flag, path, and relative link
   in `README.md`, `AGENTS.md`, and `docs/` against current code. Delete stale
   claims instead of appending caveats.
 - **Dead code and unused assets:** prove an export, helper, feature flag, or
@@ -27,7 +28,8 @@ Pick one bounded maintenance class per PR or pass so review stays mechanical:
 
 ## Prove zero behavioral drift
 
-1. Run the canonical test, lint, and build suite before and after cleanup.
+1. Verify the touched item and run required gates. For a full audit, compare
+   canonical test, lint, and build results before and after cleanup.
 2. Inspect `git diff --stat` to confirm every touched file belongs to the
    chosen maintenance class; revert accidental adjacent edits.
 3. Preserve user-owned edits, public APIs, and regression tests; never delete

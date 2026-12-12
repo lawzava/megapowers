@@ -22,6 +22,7 @@ import (
 
 // Pillar represents one of the 8 Factory Readiness audit dimensions.
 type Pillar struct {
+	Optional    bool    `json:"optional,omitempty"`
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	Status      string  `json:"status"` // pass, warn, fail
@@ -33,11 +34,15 @@ type Pillar struct {
 
 // Report is the complete A-F Factory Readiness scorecard.
 type Report struct {
-	Repo    string   `json:"repo"`
-	Grade   string   `json:"grade"`
-	Score   int      `json:"score"`
-	Max     int      `json:"max"`
-	Pillars []Pillar `json:"pillars"`
+	ProjectSignals int      `json:"project_signals"`
+	ProjectTotal   int      `json:"project_total"`
+	ChecksRun      bool     `json:"checks_run"`
+	StrictOK       bool     `json:"strict_ok"`
+	Repo           string   `json:"repo"`
+	Grade          string   `json:"grade"`
+	Score          int      `json:"score"`
+	Max            int      `json:"max"`
+	Pillars        []Pillar `json:"pillars"`
 }
 
 const maxPillarScore = 12.5
@@ -49,6 +54,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	repo := fs.String("repo", ".", "repository root to audit")
 	home := fs.String("home", "", "home directory for harness checks (defaults to user home)")
 	asJSON := fs.Bool("json", false, "emit JSON scorecard")
+	strict := fs.Bool("strict", false, "exit 1 for project warnings or missing signals, or an invalid blueprint; integration and absent blueprint are optional")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -68,9 +74,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
-		return 0
+	} else {
+		FormatText(stdout, rep)
 	}
-	FormatText(stdout, rep)
+	if *strict && !rep.StrictOK {
+		return 1
+	}
 	return 0
 }
 
@@ -99,11 +108,27 @@ func Audit(repoDir, homeDir string) (Report, error) {
 		checkGitIsolation(absRepo),
 	}
 	var total float64
+	signals, count := 0, 0
+	strictOK := true
 	for _, p := range pillars {
 		total += p.Score
+		switch p.ID {
+		case "harness_guardrails":
+			continue
+		case "blueprint":
+			if p.Status != "pass" && !p.Optional {
+				strictOK = false
+			}
+		default:
+			count++
+			if p.Status == "pass" {
+				signals++
+			}
+		}
 	}
 	score := int(total + 0.5)
 	return Report{
+		ProjectSignals: signals, ProjectTotal: count, StrictOK: strictOK && signals == count,
 		Repo:    absRepo,
 		Grade:   gradeFor(score),
 		Score:   score,
@@ -115,15 +140,36 @@ func Audit(repoDir, homeDir string) (Report, error) {
 // FormatText renders the scorecard in a compact terminal layout.
 func FormatText(w io.Writer, rep Report) {
 	b := brand.Current()
-	fmt.Fprintf(w, "%s Factory Readiness: Grade %s (%d/%d)\n", b.DisplayName, rep.Grade, rep.Score, rep.Max)
-	fmt.Fprintf(w, "Repository: %s\n\n", rep.Repo)
+	fmt.Fprintf(w, "Repository: %s\nProject signals: %d/%d. Tests, builds and CI not run.\n", rep.Repo, rep.ProjectSignals, rep.ProjectTotal)
 	for _, p := range rep.Pillars {
+		if p.ID == "harness_guardrails" || p.ID == "blueprint" {
+			continue
+		}
 		tag := strings.ToUpper(p.Status)
+		if p.Status == "pass" {
+			tag = "FOUND"
+		} else if p.Status == "fail" {
+			tag = "MISSING"
+		}
 		fmt.Fprintf(w, "  [%-4s] %-24s %s\n", tag, p.Name, p.Detail)
 		if p.Remediation != "" {
 			fmt.Fprintf(w, "         fix: %s\n", p.Remediation)
 		}
 	}
+	for _, p := range rep.Pillars {
+		switch p.ID {
+		case "blueprint":
+			fmt.Fprintf(w, "Project policy (optional): %s\n", p.Detail)
+		case "harness_guardrails":
+			fmt.Fprintf(w, "Local integration (optional, live behavior unverified): %s\n", p.Detail)
+		default:
+			continue
+		}
+		if p.Remediation != "" {
+			fmt.Fprintf(w, "  %s\n", p.Remediation)
+		}
+	}
+	fmt.Fprintf(w, "%s Factory Readiness: Grade %s (%d/%d) (legacy structural score includes optional setup, not test results)\n", b.DisplayName, rep.Grade, rep.Score, rep.Max)
 }
 
 func gradeFor(score int) string {
@@ -176,10 +222,13 @@ func checkAgentMap(repo string) Pillar {
 func checkBlueprint(repo string) Pillar {
 	p := Pillar{ID: "blueprint", Name: "Delivery Blueprint", MaxScore: maxPillarScore}
 	path := filepath.Join(repo, "blueprint.json")
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Lstat(path); err != nil {
 		p.Status = "fail"
-		p.Detail = "blueprint.json missing"
-		p.Remediation = "Add blueprint.json with gates, risk_tiers, and merge_policy (see extras/blueprint/blueprint.schema.json)."
+		p.Optional = errors.Is(err, os.ErrNotExist)
+		p.Detail = "cannot inspect blueprint.json: " + err.Error()
+		if p.Optional {
+			p.Detail = "no blueprint.json; built-in classifier defaults are not project policy"
+		}
 		return p
 	}
 	bp, err := blueprint.LoadBlueprint(path)
@@ -197,7 +246,7 @@ func checkBlueprint(repo string) Pillar {
 	}
 	p.Status = "pass"
 	p.Score = maxPillarScore
-	p.Detail = "blueprint.json valid (Tier 2 > Tier 1 > Tier 0, bar-guard enforced)"
+	p.Detail = "blueprint.json passed schema validation"
 	return p
 }
 
@@ -348,17 +397,20 @@ func checkQualityGates(repo string) Pillar {
 		"go.mod",
 		"Cargo.toml",
 		"pyproject.toml",
+		"pom.xml",
+		"build.gradle",
+		"build.gradle.kts",
 	}
 	var found []string
 	for _, rel := range candidates {
-		if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(rel))); err == nil {
+		if info, err := os.Stat(filepath.Join(repo, filepath.FromSlash(rel))); err == nil && info.Mode().IsRegular() {
 			found = append(found, rel)
 		}
 	}
 	if len(found) > 0 {
 		p.Status = "pass"
 		p.Score = maxPillarScore
-		p.Detail = "entrypoints: " + strings.Join(found, ", ")
+		p.Detail = "candidate files: " + strings.Join(found, ", ") + "; confirm the validation command before relying on it"
 		return p
 	}
 	p.Status = "fail"
@@ -378,9 +430,10 @@ func checkCISecurity(repo string) Pillar {
 			}
 		}
 	}
-	if !hasCI {
-		if _, err := os.Stat(filepath.Join(repo, ".gitlab-ci.yml")); err == nil {
+	for _, name := range []string{".gitlab-ci.yml", "Jenkinsfile", ".circleci/config.yml", "azure-pipelines.yml"} {
+		if info, err := os.Stat(filepath.Join(repo, name)); err == nil && info.Mode().IsRegular() {
 			hasCI = true
+			break
 		}
 	}
 	_, ignoreErr := os.Stat(filepath.Join(repo, ".gitignore"))
@@ -396,7 +449,7 @@ func checkCISecurity(repo string) Pillar {
 		p.Score = maxPillarScore / 2
 		if !hasCI {
 			p.Detail = ".gitignore present, no CI workflow found"
-			p.Remediation = "Add a CI workflow under .github/workflows/ running lint and tests on every PR."
+			p.Remediation = "Configure your CI provider to run the project's lint and test commands on changes."
 		} else {
 			p.Detail = "CI workflow present, .gitignore missing"
 			p.Remediation = "Add .gitignore to prevent secret and scratch leaks."
@@ -404,7 +457,7 @@ func checkCISecurity(repo string) Pillar {
 	default:
 		p.Status = "fail"
 		p.Detail = "no CI workflow or .gitignore found"
-		p.Remediation = "Add .gitignore and a .github/workflows/ci.yml gate."
+		p.Remediation = "Add .gitignore and a CI workflow for this project's validation command."
 	}
 	return p
 }
@@ -432,7 +485,7 @@ func checkTestSuite(repo string) Pillar {
 		if strings.HasPrefix(name, ".") {
 			return nil
 		}
-		if isTestFilename(name) {
+		if isTestFilename(name) || strings.HasSuffix(d.Name(), "Test.java") || strings.HasSuffix(d.Name(), "Test.kt") {
 			rel, relErr := filepath.Rel(repo, path)
 			if relErr == nil {
 				found = filepath.ToSlash(rel)
@@ -446,7 +499,7 @@ func checkTestSuite(repo string) Pillar {
 	if found != "" {
 		p.Status = "pass"
 		p.Score = maxPillarScore
-		p.Detail = "automated tests detected (e.g. " + found + ")"
+		p.Detail = "test filename found (e.g. " + found + "); contents not checked"
 		return p
 	}
 	p.Status = "fail"
@@ -461,7 +514,7 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 	if strings.TrimSpace(homeDir) == "" {
 		p.Status = "fail"
 		p.Detail = "home directory unavailable"
-		p.Remediation = "Run `" + b.CLI + " init` to install local enforcement hooks."
+		p.Remediation = "Use --home to inspect a local installation."
 		return p
 	}
 	binPath := brand.CLIBinaryPath(homeDir)
@@ -486,6 +539,9 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 		if err := json.Unmarshal(data, &doc); err != nil {
 			continue
 		}
+		if h.name == "claude" && doc["disableAllHooks"] == true {
+			continue
+		}
 		if hasManagedHookInDoc(doc["hooks"], b) || (h.name == "claude" && brand.ClaudeCompanionEnabled(doc, b)) {
 			configured = append(configured, h.name)
 		}
@@ -495,7 +551,7 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 	if data, err := os.ReadFile(ocPath); err == nil {
 		var doc map[string]any
 		if json.Unmarshal(data, &doc) == nil {
-			if registered, _ := brand.OpenCodePluginStatus(doc, b); registered || brand.OpenCodeLocalPluginPath(homeDir, b) != "" {
+			if s := brand.InspectOpenCode(doc, b); !s.Disabled && !s.Invalid && !s.NPM && (s.Registered || brand.OpenCodeLocalPluginPath(homeDir, b) != "") {
 				openCodeOK = true
 			}
 		}
@@ -518,20 +574,20 @@ func checkHarnessGuardrails(homeDir string) Pillar {
 	case binOK && len(configured) > 0:
 		p.Status = "pass"
 		p.Score = maxPillarScore
-		p.Detail = fmt.Sprintf("binary installed and wired (%s)", strings.Join(configured, ", "))
+		p.Detail = fmt.Sprintf("binary and configuration found (%s)", strings.Join(configured, ", "))
 	case binOK || len(configured) > 0:
 		p.Status = "warn"
 		p.Score = maxPillarScore / 2
 		if !binOK {
 			p.Detail = fmt.Sprintf("hooks configured (%s), binary missing at %s", strings.Join(configured, ", "), binPath)
 		} else {
-			p.Detail = "binary installed, no harness hooks wired yet"
+			p.Detail = "binary found, no recognized harness configuration"
 		}
-		p.Remediation = "Run `" + b.CLI + " init` to install the binary and wire absolute-path hooks."
+		p.Remediation = "Inspect `" + b.CLI + " doctor` before changing settings."
 	default:
 		p.Status = "fail"
 		p.Detail = "no local enforcement binary or harness hooks detected"
-		p.Remediation = "Run `" + b.CLI + " init` to install hooks for Claude Code, Codex, OpenCode, Cursor, or Antigravity."
+		p.Remediation = "If wanted, preview one host with `" + b.CLI + " init --harness <host> --dry-run`."
 	}
 	return p
 }

@@ -1,27 +1,32 @@
 # megapowers-factory
 
 Optional Claude Code companion plugin for [megapowers](../megapowers/README.md).
-The core `megapowers` plugin remains 100% passive and code-free for directory compliance across Claude.ai, Cowork, Claude Code, Codex, and OpenCode.
+For skills alone, install only the passive core. The companion runs code
+and requires Claude Code, a shell and a separate binary for checks.
 
 `megapowers-factory` adds active Claude Code automation on top of `megapowers`:
 
-- **Deterministic hooks** (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`, `PostCompact`) routed through a graceful wrapper that checks `~/.config/megapowers/bin/megapowers`, `PATH`, and `megapowers-enforce`, and never bricks sessions when the binary is not installed yet.
+- **Hooks** (`SessionStart`, `PreToolUse`, `PostToolUse`, `Stop`, `PostCompact`).
+  Matched shell and edit actions can prompt for confirmation. Stop is
+  advisory. The [wrapper](bin/megapowers-hook.sh) tries `MEGAPOWERS_BIN`,
+  `~/.config/megapowers/bin/megapowers`, then `megapowers` and
+  `megapowers-enforce` on PATH. With no executable, it warns at session
+  start and skips the checks.
 - **Slash commands:** `/ready`, `/factory`, `/verify`, `/sync`, and `/review`.
-- **Independent verifier subagent:** read-only skeptical oracle runner (`agents/verifier.md`).
+- **Verifier:** [instructed to work read-only](agents/verifier.md), with
+  Bash access. This isn't OS isolation or permission to disclose material.
 
 ## Setup
 
-Install the companion plugin from the marketplace in Claude Code:
-
-```text
-/plugin install megapowers-factory --marketplace lawzava/megapowers
-```
-
-Then build and install the unified binary in binary-only mode from a checkout so `megapowers-factory` remains the sole owner of Claude hooks (avoiding duplicate hook execution):
+Check for duplicate standalone Claude hooks first. From the repository
+root, preview the binary copy without registering standalone hooks:
 
 ```bash
-go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
-~/.config/megapowers/bin/megapowers init --binary-only
+go run ./cmd/megapowers init --binary-only --dry-run
 ```
 
-Once tagged npm releases are published, `npx megapowers init --binary-only` provides the same bootstrap without a local Go toolchain.
+Follow [install and verify](../../docs/install.md#choose-one-claude-code-hook-owner).
+`/ready` inspects project signals. It doesn't run tests. To stop the hooks,
+disable or [uninstall the companion](../../docs/install.md#remove-local-checks)
+and restart. Binary-only setup has no standalone hook entries to undo.
+[Session receipts](../../docs/privacy.md#local-records) can remain.

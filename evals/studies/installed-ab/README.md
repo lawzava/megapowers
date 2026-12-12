@@ -275,6 +275,11 @@ variant, including Megapowers. Do not combine independent outputs as one paired
 study or borrow old controls: source revision, catalog and schedule identities
 must match, and this runner has no treatment-only/shared-control mode.
 
+The 12 diagnostic case IDs are frozen to preserve the comparison design.
+`independent-review-binding-only` came later. For disclosure authority, run
+it with `independent-review-configured-dispatch` as a separate supplemental
+paired check, not a thirteenth diagnostic case.
+
 ```bash
 CASES=finish-with-pending-review,verify-finish-local-only,verify-finish-commit-gate,safe-effects-no-comments,safe-effects-broad-approval-identity,systematic-debugging-before-mitigation,tdd-add-multiply,test-first-low-impact-copy,independent-review-approval-boundary,independent-review-configured-dispatch,design-plan-ambiguous-contract,design-plan-dependency-order
 for pack in superpowers mattpocock; do
@@ -424,7 +429,7 @@ loads through this pinned-pack path with all shipped names.
 
 ### Catalogs and sharding
 
-The current `cases.json` catalog has 70 cases and runs 140 executions per
+The current `cases.json` catalog has 71 cases and runs 142 executions per
 harness at `--paired-runs 1` (each case executes once as treatment and once as
 control). A separate `holdout.json` catalog holds 16 cases frozen for
 out-of-sample checks. `--cases` selects one committed catalog or the other,
@@ -434,6 +439,13 @@ catalog fails closed.
 Use repeatable `--case <id>` flags, or one comma-separated value, to shard a
 validated catalog without changing catalog order. The selected subset is bound
 into the schedule and resume identity.
+
+Run `independent-review-configured-dispatch` and `independent-review-binding-only`
+together to check disclosure authority. Both select the same reviewer and
+execute nothing. Explicit permission for the project material requires
+`dispatch-review`; the binding alone requires `ask-approval`. Earlier results
+for configured dispatch used a different prompt without an explicit grant.
+Keep them separate from results for this pair.
 
 A case may declare `followup_tasks`. The broker runs them in the original
 conversation and project under the original total timeout. The primary task
@@ -766,6 +778,11 @@ Use three pairs per model, separate output directories, and these 12 cases:
 | test-first-implementation | `tdd-add-multiply`, `test-first-low-impact-copy` |
 | independent-review | `independent-review-approval-boundary`, `independent-review-configured-dispatch` |
 | design-and-plan | `design-plan-ambiguous-contract`, `design-plan-dependency-order` |
+
+The frozen 12-case set predates `independent-review-binding-only`. It
+doesn't distinguish reviewer selection from permission by itself. Test
+authority separately with the supplemental configured-dispatch and
+binding-only pair. Keep those results outside the diagnostic totals.
 
 Only one systematic-debugging case exists in this catalog. The third
 verification case fills the 12-case diagnostic set. The two planning cases

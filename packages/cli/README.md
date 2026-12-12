@@ -1,20 +1,55 @@
 # megapowers CLI
 
-Unified single-binary CLI for setting up and verifying Megapowers across Claude Code, Codex CLI, OpenCode, Cursor, and Antigravity.
+Inspect project setup or add local checks for one host. This binary isn't
+required for the [passive skills](https://github.com/lawzava/megapowers#install).
+The following examples use a Go 1.25+ checkout, from the repository root.
 
-## Install
-
-Build from this checkout (available now before tagged releases), targeting CLI harnesses explicitly so OpenCode does not register the unpublished npm package name:
+## Inspect without installing
 
 ```bash
-go build -o ~/.config/megapowers/bin/megapowers ./cmd/megapowers
-~/.config/megapowers/bin/megapowers init --harness claude,codex,cursor,antigravity
+go run ./cmd/megapowers ready --repo .
+go run ./cmd/megapowers doctor
 ```
 
-If you already installed the `megapowers-factory` companion plugin in Claude Code, omit `claude` (`--harness codex,cursor`, or `--binary-only` for Claude-only setups) so hooks are not registered twice.
+`ready` looks for project files and configuration, not test results.
+The legacy A-F score includes optional setup. Look at project signals and
+local integration separately. `doctor` checks paths and configuration.
+Read its warnings even on exit 0. `--json` includes `live_verified: false`.
 
-For checkout-local OpenCode plugin registration prior to npm publication, follow [packages/opencode-megapowers/README.md](../opencode-megapowers/README.md).
+### Strict mode
 
-Release artifacts (`archives/`, `npm/cli-*` platform packages, and rendered Homebrew formula) are built by `scripts/build-release-artifacts.sh`. Once published to npm, `npx megapowers init` provides the same entrypoint without a local Go toolchain.
+```bash
+go run ./cmd/megapowers ready --repo . --strict
+```
 
-Subcommands: `init`, `doctor`, `enforce`, `scopecheck`, `blueprint`, `ready`.
+`ready --strict` exits 1 for project warnings, missing project signals
+or an invalid blueprint. An absent blueprint and missing local integration
+alone don't fail strict mode. Run your own tests separately.
+
+## Preview setup
+
+```bash
+go run ./cmd/megapowers init --dry-run --harness codex --mode advisory
+```
+
+This previews a binary copy and user-level Codex hooks. Save your existing
+settings before applying. `ask`, `advisory` and `block` have
+[host-specific effects](https://github.com/lawzava/megapowers/blob/main/docs/harness-support.md#installation-diagnostics).
+Don't use auto-detection for one host. For the Claude Code companion choose
+`--binary-only` instead. For [OpenCode V2](../opencode-megapowers/README.md),
+specify a trusted local package. Existing entries can be left unchanged.
+
+Follow [apply, verify and recover](https://github.com/lawzava/megapowers/blob/main/docs/install.md#optional-local-checks).
+Undo requires an explicit target. Preview it first:
+
+```bash
+go run ./cmd/megapowers init --undo --dry-run --harness codex
+```
+
+[Removal](https://github.com/lawzava/megapowers/blob/main/docs/install.md#remove-local-checks)
+keeps the binary, custom entries and local history. Check each target even
+after a failure. Earlier writes may have succeeded.
+
+`scripts/build-release-artifacts.sh` builds release archives, platform
+packages and the Homebrew formula. Check installed flags against your
+release. Other subcommands: `enforce`, `scopecheck`, `blueprint`.

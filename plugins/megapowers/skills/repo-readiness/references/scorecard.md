@@ -1,28 +1,28 @@
-# Factory readiness scorecard rubric
+# Repository signals
 
-Each pillar scores `12.5` points (`PASS = 12.5`, `WARN = 6.25`, `FAIL = 0`) for
-a 100-point total mapped to `A (90+)`, `B (80-89)`, `C (70-79)`, `D (60-69)`,
-and `F (<60)`.
+Count passing project signals out of six. Strict checks require all six and
+a valid blueprint if present. Local integration is optional.
 
-## Pillar checklist
-
-| Pillar | Pass condition | Typical remediation |
+| Signal | Evidence for a pass | Limit |
 |---|---|---|
-| Agent Map | `AGENTS.md` (or primary repo instruction file) exists, non-empty, <=150 lines (warn >150) | Trim or draft a concise map (target <=100-120 lines) of commands, boundaries, and doc pointers |
-| Delivery Blueprint | Valid `blueprint.json` with gates, deny zones, bar-guard | Add `blueprint.json` with Tier 2 deny zones covering rules/CI/auth |
-| Arch & Lint | `.archlint.json` or repo linter config present | Add repo linter or import-boundary rules with fix hints |
-| Quality Gates | Reproducible format/lint/test entrypoint | Add one canonical command (`Makefile` target or repo validation script) |
-| CI & Security | CI workflow + `.gitignore` present | Add PR workflow running canonical gates and secret scan |
-| Test Suite | Real automated test files present | Add unit/integration tests around critical paths |
-| Guardrails | Installed enforcement binary + verified harness hooks | Run `megapowers init` (or `--binary-only` with companion plugin) |
-| Git Isolation | Git repo with committed `HEAD` | Initialize Git and create initial commit |
+| Agent map | Nonempty `AGENTS.md` or `CLAUDE.md` up to 150 lines | Longer maps warn. Check accuracy separately. |
+| Architecture and lint | Recognized configuration | Rules may not run. |
+| Validation | Candidate script, build file or manifest | Confirm the actual command. |
+| CI | Workflow and `.gitignore` | Having just one triggers a warning. Neither proves effective policy. |
+| Tests | Recognized test filenames | Not coverage or passing results. |
+| Git | Git worktree with committed HEAD | Missing HEAD warns. Cleanliness and isolation are separate checks. |
+| Optional blueprint | Schema-valid `blueprint.json` | Not proof of enforcement. |
+| Optional integration | Local binary and recognized configuration | Having just one triggers a warning. Verify execution separately. |
 
-## Canonical example output
+## Legacy structural grade
 
-```text
-Factory Readiness: Grade B (88/100)
-  [PASS] Agent Map              AGENTS.md present (86 lines)
-  [PASS] Delivery Blueprint     blueprint.json valid
-  [WARN] CI & Security Hygiene  .gitignore present, no CI workflow
-         fix: Add .github/workflows/ci.yml running the canonical check command
-```
+Each of the eight signals contributes 12.5 points for a pass, half for a
+warning, zero for failure or absence, even for optional setup. Round the sum
+to the nearest integer, halves up: A starts at 90, B at 80, C at 70, D at 60,
+otherwise F.
+
+## Example
+
+All six project signals present. No optional setup. Legacy score: 75 (C).
+The manifest exists but the test command is undocumented. Reproduce the CI
+test run from a clean checkout and document that command.

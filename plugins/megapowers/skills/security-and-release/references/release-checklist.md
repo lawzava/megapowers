@@ -2,6 +2,9 @@
 
 ## Pre-release checklist
 
+Apply the project's requirements and the checks relevant to this artifact.
+Never mark an unavailable required check as inapplicable.
+
 - [ ] Clean commit on release target; all manifests and changelog versions match
 - [ ] Exact-head CI, security scan, and dependency audit pass
 - [ ] Independent review cleared for security, auth, billing, or release diffs

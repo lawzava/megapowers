@@ -8,7 +8,8 @@ description: "Coordinate 2+ independent parallel lanes, fan-out workers, or outp
 Honor explicit delegation requests. Otherwise, delegate only when coordination
 value exceeds its overhead. Keep a no-op, one bounded task, or sequential
 dependency path inline. Scan dependencies, boundaries, ownership, and oracle
-before dispatch.
+before dispatch. Without a capable worker, do the permitted work inline
+and check it directly. Report any required independent review as outstanding.
 
 Native agents are the default for matching lanes. Use one to three direct
 children with fresh, bounded context. Dispatch independent lanes before waiting,
@@ -17,9 +18,8 @@ failure, or confirmed cancellation. Start a planned task once its prerequisites
 have passed their oracle and ownership is disjoint from running lanes; do not
 wait for a whole wave.
 
-Before dispatch, read
-[native dispatch and lane lifecycle](references/native-dispatch.md) and use
-the harness's native subagent tool and isolation, with sequential fallback.
+Before dispatch, read [native dispatch and lane lifecycle](references/native-dispatch.md).
+Read-only tasks need no worktree. Simple tasks need no registry.
 One bounded output-only lane may use one
 fresh-context child returning `verdict`, `evidence`, `uncertainty`, and `next`.
 Keep bulky payloads in artifacts. For verbose checks use the run-receipt
@@ -37,12 +37,12 @@ Give each writer a repo-relative fence and an out-of-scope line. Run the
 before integration. A fence violation is an automatic kickback before review.
 Reconcile lead drift against the baseline without overwriting existing work.
 
-Honor an operator-selected route before native ranking. Otherwise, when
-`~/.config/megapowers/agent-capabilities.md`
-([template](assets/agent-capabilities.md)) exists, read it once per session for
-eligible bindings; without it, use native defaults. Apart from a bound
-independent reviewer, the registry cannot authorize access, disclosure,
-permissions, writes, or effects.
+Honor an operator-selected route. For non-trivial delegation,
+read `~/.config/megapowers/agent-capabilities.md` once per session if present
+([template](assets/agent-capabilities.md)). Reuse it until its identity changes.
+Default to native routes when unspecified.
+Ranking or naming a reviewer cannot authorize access,
+disclosure, writes or effects.
 
 Choose an available reviewer under the user's independence and reviewer
 instructions; see `independent-review`.

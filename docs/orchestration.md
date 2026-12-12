@@ -44,7 +44,7 @@ every returned identity. Repeat the scan after scope or context changes.
 For non-trivial delegation, `orchestrating` looks for the optional personal
 registry at `~/.config/megapowers/agent-capabilities.md`, one editable file
 shared across local harnesses. It stays outside repositories and the installed
-plugin.
+plugin. Read it once per session when present. Simple tasks need no registry.
 
 The file is Markdown so the lead can read it directly. Start from the
 [template](../plugins/megapowers/skills/orchestrating/assets/agent-capabilities.md),
@@ -78,11 +78,13 @@ Choose an available reviewer under the user's global independence and reviewer
 instructions. Cross-vendor review is preferred but optional unless required.
 Native subagents and native review use their existing
 interfaces and permissions. Inspect secrets and disclosure scope before
-sending off-machine. The plugin supplies no review launcher. The
-registry is advisory, with one exception: an `independent-review` binding is
-the operator's standing approval to send review packages to that reviewer
-through the configured route, so the agent reviews without asking. It
-cannot grant permissions or approve writes and side effects. Do not put
+sending off-machine. The plugin supplies no review launcher.
+An `independent-review` binding selects a reviewer. It does not permit sharing.
+Require standing approval or an explicit grant covering the reviewer,
+project and material.
+Dispatch without asking again within that scope. Ask before sharing outside it
+and honor denials. The registry cannot grant access or approve writes or
+effects. Do not put
 credentials, account identifiers, command lines, or private source paths in it.
 
 ## Delegate safely
@@ -96,8 +98,8 @@ waves and synthesize before the next wave. Use milestone checkpoints or a
 fresh-lead handoff before the lead context becomes a program log.
 
 Before dispatch, confirm the child has the required tools, MCP access,
-authentication, network, permissions, and write access. Read the personal
-registry once per session, then reuse it until its identity changes. Use fresh
+authentication, network, permissions, and write access. Reuse any personal
+registry until its identity changes. Use fresh
 or bounded child context for self-contained work. Use full history only when a
 brief cannot carry the required context.
 

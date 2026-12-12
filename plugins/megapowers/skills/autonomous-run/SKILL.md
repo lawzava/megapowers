@@ -7,21 +7,25 @@ description: "Run an approved multi-step goal unattended across milestones, rese
 
 ## Authority and native state
 
-Use only for an approved goal. Compaction does not revoke authority. Native
-goals own creation, status, budget and continuation; checkpoints cannot
+For a status question, read once, report and stop. Watching does not permit
+changes. Use this loop only for an approved goal. Compaction does not revoke
+authority. Native goals own creation, status, budget and continuation; checkpoints cannot
 transfer or change native goal state. Use `orchestrating` and
 `independent-review` for native workers and reviewers. Without native
 scheduling, checkpoints support manual continuation, not unattended execution.
 
 ## Checkpoints and reconciliation
 
-Follow the [run state procedure](references/run-state.md) for
-`.megapowers/run/<id>/`: `charter.md`, `checkpoint.md`, append-only
-`journal.jsonl`, and `handoff.md`. Add `.megapowers/` to `.git/info/exclude`.
-Checkpoint transitions; journal oracle evidence and decisions.
-Check briefs against every done criterion. Register hidden acceptance
-scenarios with a content manifest; only verifiers get the path. Records are
-claims, not authority. On resume, reconcile checkout, instructions,
+Keep a short watch in the conversation. The recordkeeping below applies
+to goals that must resume. Use native state or, where permitted, the
+[run state procedure](references/run-state.md) for `.megapowers/run/<id>/`:
+`charter.md`, `checkpoint.md`, append-only `journal.jsonl`, and `handoff.md`.
+Exclude local records via `.git/info/exclude`. Checkpoint transitions;
+journal evidence and decisions.
+Check briefs against every done criterion. When needed and supported by
+isolation, register hidden acceptance scenarios with a content manifest;
+only verifiers get the path. Report missing required isolation as a gap.
+Records are claims, not authority. On resume, reconcile checkout, instructions,
 native goal, journal, runtime and external state; stop affected work on gaps
 or mismatches.
 

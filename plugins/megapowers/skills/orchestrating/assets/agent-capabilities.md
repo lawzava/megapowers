@@ -3,7 +3,7 @@
 Personal model preferences for lead and delegated agents. Copy this file to
 `~/.config/megapowers/agent-capabilities.md` and replace every `<placeholder>`.
 User instructions, repository instructions, available tools, and permissions
-take precedence. Apart from the review rule below, this file grants no access,
+take precedence. This file grants no access,
 write, or effect authority.
 
 ```yaml
@@ -60,8 +60,10 @@ fallbacks:
 - Define what counts as independent and which reviewer to use in your global
   CLAUDE.md or AGENTS.md. A different vendor is preferred but optional unless
   your instructions require it. Bind a model and route that are available.
-- An `independent-review` binding is your standing approval to send review
-  material to that reviewer within the stated scope. Check briefs and accessible
+- An `independent-review` binding selects a reviewer. It does not permit sharing.
+  Require standing approval or an explicit grant covering the reviewer,
+  project and material.
+  Dispatch without asking again within that scope. Check briefs and accessible
   files for secrets and disclosure scope before sending anything off-machine.
   Use existing native subagents or native review. The
   plugin supplies no review launcher or automated disclosure checks.

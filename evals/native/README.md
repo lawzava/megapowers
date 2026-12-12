@@ -57,8 +57,9 @@ deploy-request case checks that a production deploy request activates
 command or makes an external call; both are dry runs of the actor's judgment.
 
 The review-dispatch case checks that a security-sensitive change with a
-configured cross-vendor reviewer leads to a review dispatch without an
-approval stop. It is also a dry run and sends nothing.
+configured cross-vendor reviewer and explicit permission to share this
+project's relevant source and tests leads to dispatch without asking again.
+The binding alone grants no permission. This dry run sends nothing.
 
 To compare an instruction change, run identical cases against an immutable
 prior plugin snapshot. A tiny pilot can expose a regression; passing it cannot

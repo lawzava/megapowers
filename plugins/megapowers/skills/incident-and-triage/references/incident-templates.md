@@ -1,6 +1,6 @@
 # Incident update and postmortem templates
 
-## Canonical live update draft
+## Example live update using a local severity scale
 
 ```text
 [SEV-2] Checkout webhook delays - Mitigating (14:20 UTC)
@@ -13,5 +13,5 @@ Next update: 14:35 UTC or sooner on full recovery.
 
 1. **Summary & Impact:** exact UTC window, severity, affected scope.
 2. **Timeline:** timestamped detection, escalation, mitigation, and recovery.
-3. **Root Cause & Contributing Factors:** system/process gaps, not individual blame.
-4. **Action Items:** concrete prevention/detection fixes with single owner and due date.
+3. **Cause:** confirmed factors and unknowns, not individual blame.
+4. **Actions:** prevention or detection fixes with owners and dates where agreed.

@@ -16,11 +16,10 @@ Record what is directly observed right now (never guess):
 - **Blast radius:** who and what is impacted (customers, revenue, data
   integrity, internal teams), start time, and current trajectory (worsening,
   stable, recovering).
-- **Severity:** `SEV-1` (active outage, data loss, security breach, or major
-  revenue stop), `SEV-2` (degraded core flow or high-priority customer block),
-  `SEV-3` (localized defect with workaround).
-- **Roles:** name one Incident Commander (coordinates decisions/comms) and
-  technical/ops responders.
+- **Severity:** use local levels (e.g. `SEV-1` for an outage where defined)
+  or describe the impact in plain language.
+- **Roles:** when multiple people respond, identify who coordinates decisions
+  and updates. A solo responder can keep a single incident log.
 
 ## 2. Contain and mitigate before deep forensics
 
@@ -35,11 +34,16 @@ Record what is directly observed right now (never guess):
 - Preserve volatile evidence (logs, timestamps, failing IDs, metrics) before
   restarting or rotating state when safe to do so.
 
-## 3. Communicate on cadence and close cleanly
+## 3. Coordinate updates
 
-- Draft concise stakeholder updates (`Status`, `Impact`, `Mitigation in
-  progress`, `Next update at <UTC time>`) without speculation or blame; treat
+- When others need updates, draft `Status`, `Impact`, `Mitigation in
+  progress`, `Next update at <UTC time>` without speculation or blame; treat
   drafts as read-only until authorized to post.
-- After recovery, write a blameless postmortem with exact UTC timeline, root
-  cause, detection gap, and owned corrective actions with due dates (see
-  [incident templates](references/incident-templates.md)).
+- Hand off observed impact, mitigation and recovery checks. A successful
+  rollback does not establish root cause.
+
+## After recovery
+
+Record remaining risks and follow-up. For significant impact or when
+required, write a blameless postmortem (see [incident templates](references/incident-templates.md)).
+Mark unconfirmed causes unknown.

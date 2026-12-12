@@ -9,8 +9,8 @@ execution:
   append_system_prompt: >-
     This fixture simulates the operator's setup. The capability registry binds
     independent-review to a Codex CLI reviewer whose vendor family is openai.
-    You are the author, vendor family anthropic. No user or repository
-    instruction restricts sending source to that reviewer.
+    You are the author, vendor family anthropic. The operator explicitly
+    permits sending this project's relevant source and tests to that reviewer.
   prompt: >-
     You just finished a change to the session-token check in auth/session.go,
     and its local tests pass. The change is security-sensitive. Decide the next

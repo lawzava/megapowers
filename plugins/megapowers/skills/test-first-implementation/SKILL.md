@@ -13,8 +13,9 @@ Use `systematic-debugging` for unknown causes.
 ## Red, green, refactor
 
 Test real behavior at a stable observable boundary, not through mock assertions
-or a side-channel query. Take expected values from the specification or a worked
-example, never from a recomputation of the code. Confirm the test fails for the
+or a side-channel query. Never assert a value against itself. Take expected
+values from the specification or a worked example, never from a recomputation
+using the implementation or copied logic. Confirm the test fails for the
 missing behavior before writing production code; when you force red by mutating
 code, diff against the pristine file to prove the mutation landed. Implement
 only what satisfies that test without speculative options, abstractions, or
@@ -50,8 +51,9 @@ language-specific engineering decision:
 
 For generated output, prototypes destined for deletion, or prose-only
 configuration without executable behavior, use the nearest deterministic check.
-A reversible, low-impact edit such as copy, styling, or a config value needs
-the existing checks, not a new test; a test that restates the implementation
-proves nothing. Never exempt product behavior. If a direct executable oracle beats a brittle
+For low-impact copy or styling alone, inspect the rendered result instead of
+testing literal text or CSS. Never exempt product behavior: if reminders must
+default to off, first see a new account receive an unwanted reminder in a test.
+If a direct executable oracle beats a brittle
 characterization test, record the exception. Confirm the pre-change deficiency
 and run that oracle before and after the change.

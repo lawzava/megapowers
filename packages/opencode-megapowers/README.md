@@ -4,7 +4,17 @@ Standalone zero-dependency OpenCode V2 plugin for Megapowers.
 
 ## Install
 
-From a local checkout prior to npm publication, register the package directory in `~/.config/opencode/opencode.json`:
+Use one trusted local checkout and Go 1.25+. Keep the checkout at the registered path. From its root, preview the binary install and OpenCode registration:
+
+```sh
+go run ./cmd/megapowers init --dry-run --harness opencode --opencode-package "$PWD/packages/opencode-megapowers" --mode ask
+```
+
+Remove `--dry-run` to apply. Modes: `ask`, `advisory`, `block`. Without a path, init keeps existing registrations and autoloads but skips new registration. It never adds an unpublished npm name. Existing options and disabled entries stay unchanged. `go run ./cmd/megapowers doctor` checks configuration, not whether OpenCode loaded the plugin. Restart OpenCode and check its plugin status.
+
+If `~/.config/opencode/opencode.json` lists `opencode-megapowers` or a pinned npm name, doctor cannot verify its resolution. To switch to a local checkout, manually remove only the stale name first, then preview `init --opencode-package` as above.
+
+Alternatively, add this entry manually to `~/.config/opencode/opencode.json`:
 
 ```json
 {
@@ -17,7 +27,11 @@ From a local checkout prior to npm publication, register the package directory i
 }
 ```
 
-Once `opencode-megapowers` is published to npm, register `"opencode-megapowers"` in `"plugin"` (or run `megapowers init --harness opencode`).
+Preview removal from the checkout root with `go run ./cmd/megapowers init --undo --dry-run --harness opencode`. Remove `--dry-run` to apply. Only an unchanged entry matching `~/.config/megapowers/init-opencode.json` is removed. Remove manual entries or autoloads yourself. The binary, checkout and user data remain.
+
+If registration fails after creating the receipt, fix the write error and retry the printed command. The same package path and mode reuse the receipt.
+
+If undo keeps the receipt, compare it with `opencode.json`. To uninstall an edited entry, verify its package path and manually remove only that entry. Only if the registration is gone, move the orphan receipt aside as a backup before retrying setup.
 
 ## Included capabilities
 

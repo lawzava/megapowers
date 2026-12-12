@@ -27,11 +27,12 @@ type Check struct {
 
 // Report aggregates all doctor checks.
 type Report struct {
-	Brand    string  `json:"brand"`
-	Home     string  `json:"home"`
-	Repo     string  `json:"repo"`
-	Warnings int     `json:"warnings"`
-	Checks   []Check `json:"checks"`
+	LiveVerified bool    `json:"live_verified"`
+	Brand        string  `json:"brand"`
+	Home         string  `json:"home"`
+	Repo         string  `json:"repo"`
+	Warnings     int     `json:"warnings"`
+	Checks       []Check `json:"checks"`
 }
 
 // Run executes the `doctor` subcommand. Exits 0 even with warnings so scripts
@@ -84,11 +85,11 @@ func Inspect(repoDir, homeDir string) Report {
 	// 1. Installed binary health.
 	binPath := brand.CLIBinaryPath(homeDir)
 	if info, err := os.Stat(binPath); err != nil {
-		add("cli-binary", "warn", fmt.Sprintf("missing at %s (run `%s init`)", binPath, b.CLI))
+		add("cli-binary", "warn", fmt.Sprintf("missing at %s (optional: `%s init --binary-only`)", binPath, b.CLI))
 	} else if info.IsDir() {
 		add("cli-binary", "warn", fmt.Sprintf("expected executable at %s, found directory", binPath))
 	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
-		add("cli-binary", "warn", fmt.Sprintf("not executable: %s (chmod +x or re-run `%s init`)", binPath, b.CLI))
+		add("cli-binary", "warn", fmt.Sprintf("not executable: %s (inspect permissions or re-run `%s init --binary-only`)", binPath, b.CLI))
 	} else {
 		add("cli-binary", "ok", binPath)
 	}
@@ -139,10 +140,18 @@ func Inspect(repoDir, homeDir string) Report {
 func FormatText(w io.Writer, rep Report) {
 	b := brand.Current()
 	fmt.Fprintf(w, "%s doctor (%d warning(s))\n", b.CLI, rep.Warnings)
+	fmt.Fprintln(w, "  Configuration and file checks only. Host loading and live enforcement not verified.")
 	for _, c := range rep.Checks {
 		tag := strings.ToUpper(c.Status)
 		fmt.Fprintf(w, "  [%-4s] %-18s %s\n", tag, c.Name, c.Detail)
 	}
+}
+
+func configuredFlags(commands []string) string {
+	if modes := brand.HookModes(commands); modes != "" {
+		return "; configured flags: " + modes
+	}
+	return ""
 }
 
 func checkJSONHookConfig(add func(string, string, string), name, path string, b brand.Meta, expectedBin string) {
@@ -160,6 +169,10 @@ func checkJSONHookConfig(add func(string, string, string), name, path string, b 
 		add(name, "warn", fmt.Sprintf("invalid JSON in %s: %v", path, err))
 		return
 	}
+	if name == "claude-hooks" && doc["disableAllHooks"] == true {
+		add(name, "info", "hooks disabled by disableAllHooks in "+path)
+		return
+	}
 	commands := collectHookCommands(doc["hooks"])
 	var brandCmds []string
 	for _, cmd := range commands {
@@ -169,7 +182,7 @@ func checkJSONHookConfig(add func(string, string, string), name, path string, b 
 	}
 	if len(brandCmds) == 0 {
 		if name == "claude-hooks" && brand.ClaudeCompanionEnabled(doc, b) {
-			add(name, "ok", fmt.Sprintf("%s companion plugin enabled in %s", b.CompanionPlugin, path))
+			add(name, "ok", fmt.Sprintf("%s companion plugin enabled in %s; bundled flags: %s", b.CompanionPlugin, path, brand.CompanionModes))
 			return
 		}
 		add(name, "info", "present without "+b.Slug+" hooks ("+path+")")
@@ -192,11 +205,11 @@ func checkJSONHookConfig(add func(string, string, string), name, path string, b 
 	}
 	switch {
 	case len(missing) > 0:
-		add(name, "warn", fmt.Sprintf("hook points to missing binary %s (run `%s init`)", missing[0], b.CLI))
+		add(name, "warn", fmt.Sprintf("hook points to missing binary %s (check the path in %s; default install: `%s init --binary-only`)", missing[0], path, b.CLI))
 	case len(relative) > 0:
-		add(name, "warn", fmt.Sprintf("relative hook command %q risks exit 127 in GUI shells; re-run `%s init` for %s", relative[0], b.CLI, expectedBin))
+		add(name, "warn", fmt.Sprintf("relative hook command %q risks exit 127 in GUI shells; update %s to use %s", relative[0], path, expectedBin))
 	default:
-		add(name, "ok", fmt.Sprintf("%d absolute-path hook(s) verified in %s", len(brandCmds), path))
+		add(name, "ok", fmt.Sprintf("%d absolute-path hook(s) configured in %s%s", len(brandCmds), path, configuredFlags(brandCmds)))
 	}
 }
 
@@ -274,7 +287,7 @@ func checkAntigravityHookConfig(add func(string, string, string), name, path str
 	case !summary.Complete:
 		add(name, "warn", fmt.Sprintf("partial hooks in %s (missing %s; run `%s init --harness antigravity`)", path, strings.Join(missingEvents, ", "), b.CLI))
 	default:
-		add(name, "ok", fmt.Sprintf("%d absolute-path hook(s) verified in %s", len(summary.Commands), path))
+		add(name, "ok", fmt.Sprintf("%d absolute-path hook(s) configured in %s%s", len(summary.Commands), path, configuredFlags(summary.Commands)))
 	}
 }
 
@@ -286,7 +299,7 @@ func checkOpenCodeConfig(add func(string, string, string), homeDir, path string,
 				add("opencode-plugin", "ok", "local plugin discovered at "+localPlugin)
 				return
 			}
-			add("opencode-plugin", "info", "not configured ("+path+" absent)")
+			add("opencode-plugin", "info", "not configured ("+path+" absent); "+openCodeHint(b))
 			return
 		}
 		add("opencode-plugin", "warn", fmt.Sprintf("cannot read %s: %v", path, err))
@@ -297,20 +310,40 @@ func checkOpenCodeConfig(add func(string, string, string), homeDir, path string,
 		add("opencode-plugin", "warn", fmt.Sprintf("invalid JSON in %s: %v", path, err))
 		return
 	}
-	registered, legacy := brand.OpenCodePluginStatus(doc, b)
-	if registered {
-		add("opencode-plugin", "ok", b.OpenCodePackage+" registered in "+path)
+	s := brand.InspectOpenCode(doc, b)
+	if s.Disabled {
+		detail := b.OpenCodePackage + " disabled in " + path
+		if s.NPM {
+			detail += "; " + brand.OpenCodeNPMHint(path, b)
+		}
+		add("opencode-plugin", "info", detail)
+		return
+	}
+	if s.Invalid {
+		add("opencode-plugin", "warn", "review duplicate registrations or invalid options in "+path)
+		return
+	}
+	if s.NPM {
+		add("opencode-plugin", "info", brand.OpenCodeNPMHint(path, b))
+		return
+	}
+	if s.Registered {
+		add("opencode-plugin", "ok", b.OpenCodePackage+" registered in "+path+" (mode: "+s.Mode+"; load not tested)")
 		return
 	}
 	if localPlugin := brand.OpenCodeLocalPluginPath(homeDir, b); localPlugin != "" {
 		add("opencode-plugin", "ok", "local plugin discovered at "+localPlugin)
 		return
 	}
-	if legacy {
-		add("opencode-plugin", "warn", "legacy local plugin path in "+path+"; run `"+b.CLI+" init --harness opencode` to use "+b.OpenCodePackage)
+	if s.Legacy {
+		add("opencode-plugin", "warn", "check wrapper or unresolved local package in "+path+"; verify the checkout path and server entrypoint before adding another registration")
 		return
 	}
-	add("opencode-plugin", "info", "present without "+b.OpenCodePackage+" ("+path+")")
+	add("opencode-plugin", "info", "present without "+b.OpenCodePackage+" ("+path+"); "+openCodeHint(b))
+}
+
+func openCodeHint(b brand.Meta) string {
+	return "optional: `" + b.CLI + " init --dry-run --harness opencode --opencode-package /absolute/path/to/packages/" + b.OpenCodePackage + "`"
 }
 
 func collectHookCommands(v any) []string {

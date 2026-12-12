@@ -21,7 +21,7 @@ them. Contract tests live under `scripts/contracts/` and
 `skills/megapowers-doctor/GUIDE.md`, `skills/upgrading-megapowers/GUIDE.md`, and
 `skills/mcp-setup/GUIDE.md` retain their original text for repository-only use.
 They use `GUIDE.md` instead of `SKILL.md` so recursive installers such as
-`npx skills add` discover only the 22 shipped skills under
+`npx skills add` discover only the shipped skills under
 `plugins/megapowers/skills/`. Their old plugin-relative helper paths are
 historical; run helpers from `extras/scripts/` as shown above and supply the
 plugin root explicitly. These guides are not part of the supported shipped set.
@@ -43,10 +43,14 @@ references that remain in the plugin source tree.
 
 ## Deterministic enforcement companions
 
+These are optional local checks, not part of the skills install. Choose a
+single host and [preview setup or removal](../docs/install.md#optional-local-checks)
+before making user-level changes. [Configuration isn't a live test](../docs/harness-support.md#installation-diagnostics).
+
 Optional opt-in hooks and plugins live outside `plugins/megapowers/` across:
 
 - [cmd/megapowers](../packages/cli/README.md): unified stdlib Go CLI (`init`,
-  `doctor`, `enforce` for Claude Code/Codex/Cursor, `scopecheck`, `blueprint`,
+  `doctor`, `enforce` for Claude Code/Codex/Cursor/Antigravity, `scopecheck`, `blueprint`,
   `ready`).
 - [plugins/megapowers-factory](../plugins/megapowers-factory/README.md):
   optional Claude Code companion plugin (graceful hook wrapper, 5 slash
@@ -58,18 +62,20 @@ Optional opt-in hooks and plugins live outside `plugins/megapowers/` across:
 
 ## Output style
 
-The unchanged `output-styles/megapowers.md` is an optional Claude Code style.
-From this checkout, install it manually:
+The optional Claude Code style asks for the answer first, 100 words by
+default, a 250-word ceiling and no em dashes. Check for an existing style
+of the same name before copying from this checkout:
 
 ```bash
-mkdir -p ~/.claude/output-styles
-cp extras/output-styles/megapowers.md ~/.claude/output-styles/megapowers.md
+mkdir -p ~/.claude/output-styles &&
+  cp -n extras/output-styles/megapowers.md ~/.claude/output-styles/megapowers.md
 ```
 
 Select `Megapowers` in `/config` or run `/output-style Megapowers`, then start
 a fresh session. It preserves built-in coding instructions and stays off until
 selected. The old plugin-qualified value `megapowers:Megapowers` no longer
 resolves from the shipped plugin; replace it with the manually installed style.
+To undo, choose the default style, remove only the file you added and restart.
 
 ## OpenCode catalog maintenance
 

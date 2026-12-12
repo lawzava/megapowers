@@ -1,6 +1,6 @@
 # Gardening playbook
 
-## Priority order
+## Priority order for a full audit
 
 1. Broken commands or links in `AGENTS.md` and `README.md` (mislead every
    future agent and human session).
@@ -11,8 +11,7 @@
 ## Canonical diff check
 
 ```text
-Class: dead-code + doc-links
-Removed: 3 unreferenced helpers (0 callers via rg + gopls), 2 broken doc links
+Class: dead-code
+Removed: 3 private helpers (0 callers via rg + gopls, no dynamic use)
 Unchanged: public API surface, test suite (100% pass before and after)
-Permanent guard: link check already enforced in the repo validation command
 ```

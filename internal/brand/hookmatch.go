@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -164,18 +165,69 @@ func splitPlainShellTokens(cmd string) ([]string, bool) {
 	return tokens, false
 }
 
+// HookModes reports configured command flags, not host decisions.
+func HookModes(commands []string) string {
+	var modes []string
+	for _, cmd := range commands {
+		args, compound := splitPlainShellTokens(cmd)
+		i := slices.Index(args, "--mode")
+		if compound || i < 0 || i+1 >= len(args) {
+			continue
+		}
+		op := args[i+1]
+		switch op {
+		case "pre-tool-use", "bar-guard", "stop":
+		default:
+			continue
+		}
+		mode := "block"
+		if slices.Contains(args, "--ask") {
+			mode = "ask"
+			if op == "stop" {
+				mode = "ask (advisory)"
+			}
+		} else if slices.Contains(args, "--advisory") {
+			mode = "advisory"
+		}
+		modes = append(modes, op+"="+mode)
+	}
+	slices.Sort(modes)
+	return strings.Join(slices.Compact(modes), ", ")
+}
+
+// CompanionModes describes the bundled Claude companion's fixed hook flags.
+const CompanionModes = "bar-guard=ask, pre-tool-use=ask, stop=ask (advisory)"
+
 // OpenCodePluginStatus inspects only the structured `plugin` / `plugins` arrays
 // of an OpenCode config object, avoiding false positives from unrelated fields.
 func OpenCodePluginStatus(doc map[string]any, b Meta) (registered bool, legacy bool) {
-	if doc == nil {
-		return false, false
-	}
+	s := InspectOpenCode(doc, b)
+	return s.Registered && !s.Disabled && !s.Invalid, s.Legacy
+}
+
+// OpenCodeConfig describes registration only. No package is imported or fetched.
+type OpenCodeConfig struct {
+	Registered, Disabled, Legacy, Invalid, NPM bool
+	Mode                                       string
+}
+
+// OpenCodeNPMHint explains how to replace a name without adding a duplicate.
+func OpenCodeNPMHint(path string, b Meta) string {
+	return b.OpenCodePackage + " registered by npm name in " + path + " (resolution unverified); to switch to a local package, manually remove the stale name first, then run `" + b.CLI + " init --dry-run --harness opencode --opencode-package /absolute/path/to/packages/" + b.OpenCodePackage + "`"
+}
+
+// InspectOpenCode recognizes existing package names, pinned versions and local packages.
+func InspectOpenCode(doc map[string]any, b Meta) (s OpenCodeConfig) {
 	for _, key := range []string{"plugin", "plugins"} {
 		list, ok := doc[key].([]any)
 		if !ok {
 			continue
 		}
 		for _, item := range list {
+			// Older plugin arrays may pair a specifier with its options.
+			if pair, ok := item.([]any); ok && len(pair) == 2 {
+				item = map[string]any{"package": pair[0], "options": pair[1]}
+			}
 			var entry string
 			switch v := item.(type) {
 			case string:
@@ -188,18 +240,42 @@ func OpenCodePluginStatus(doc map[string]any, b Meta) (registered bool, legacy b
 			if entry == "" {
 				continue
 			}
-			if entry == b.OpenCodePackage {
-				registered = true
+			pinned := strings.HasPrefix(entry, b.OpenCodePackage+"@") && len(entry) > len(b.OpenCodePackage)+1
+			if entry == b.OpenCodePackage || pinned || ValidOpenCodePackage(entry, b) {
+				s.NPM = s.NPM || entry == b.OpenCodePackage || pinned
+				obj, _ := item.(map[string]any)
+				opts, _ := obj["options"].(map[string]any)
+				_, provided := obj["options"]
+				s.Invalid = s.Invalid || s.Registered || provided && opts == nil
+				s.Registered = true
+				s.Disabled = s.Disabled || obj["enabled"] == false || opts["enabled"] == false
+				s.Mode = "host default (ask unless overridden)"
+				if mode, provided := opts["mode"]; provided {
+					s.Mode, _ = mode.(string)
+					if !slices.Contains([]string{"ask", "block", "advisory"}, s.Mode) {
+						s.Invalid = true
+					}
+				}
+				if enabled, provided := opts["enabled"]; provided {
+					if _, ok := enabled.(bool); !ok {
+						s.Invalid = true
+					}
+				}
 				continue
 			}
 			norm := strings.ReplaceAll(entry, `\`, "/")
 			base := strings.TrimSuffix(strings.ToLower(filepath.Base(norm)), ".mjs")
 			if base == strings.ToLower(b.EnforceBinary) || base == strings.ToLower(b.OpenCodePackage) {
-				legacy = true
+				s.Legacy = true
 			}
 		}
 	}
-	return registered, legacy
+	return s
+}
+
+// ValidOpenCodePackage checks the package's declared server entrypoint on disk.
+func ValidOpenCodePackage(path string, b Meta) bool {
+	return filepath.IsAbs(path) && hasValidLocalPluginPackage(path, b)
 }
 
 // OpenCodeLocalPluginPath checks OpenCode's auto-loaded local plugin directories

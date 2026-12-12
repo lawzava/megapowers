@@ -11,15 +11,17 @@ far more than an extra five minutes on the contract.
 
 ## Lock the boundary first
 
-Before implementing an endpoint, RPC, event, or table change, specify:
+Specify only the changed boundaries. Distinguish missing, null and empty
+values wherever they have different meanings.
 
-- **Request and response schema:** exact field names, types, nullability,
+- **All records:** exact field names, types, nullability,
   units, timezone/currency representation, and size limits. Validate untrusted
   inputs once at the boundary and reject unknown or malformed payloads clearly.
-- **Error taxonomy:** map domain failures to stable status codes and machine-
-  readable error codes (`400`/`422` validation, `401`/`403` auth, `404`
-  missing, `409` conflict, `429` rate limit, `5xx` transient) without leaking
-  stack traces or secrets.
+- **Events:** identity, ordering, delivery and duplicate handling.
+- **Tables:** keys, constraints, defaults and invariants across rows.
+- **Endpoint or RPC:** define an error taxonomy with stable codes, retry
+  rules and safe details. For HTTP, map failures to status codes such as
+  `409` for conflicts. Never expose stack traces or secrets.
 - **Idempotency and pagination:** define idempotency keys or natural unique
   constraints for retriable writes; use cursor/keyset pagination for growing
   collections and bound page sizes explicitly.
@@ -31,8 +33,10 @@ Before implementing an endpoint, RPC, event, or table change, specify:
 - Prefer additive changes (new optional fields, new endpoints, new columns
   with safe defaults). Never rename, drop, or narrow the type of a live field
   or column in one step.
-- Stage breaking schema or API moves as expand, dual-write/backfill,
-  reconcile, cutover, and contract (see [contract checklist](references/contract-checklist.md)).
+- Stage breaking changes: expand, dual-write as needed, backfill in bounded
+  batches, reconcile, cut over, then contract. Set stop thresholds and a
+  recovery plan first (see [contract checklist](references/contract-checklist.md)).
+  For a currency conversion, reconcile balances by account before cutover.
 - Test contract boundaries directly: valid inputs, boundary/invalid inputs,
   authz denials, idempotent retries, and serialization round-trips.
 - Flag database migrations, auth/billing payloads, and wire breaks for

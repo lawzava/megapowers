@@ -1,7 +1,7 @@
 {
   "name": "megapowers-factory",
-  "description": "Optional Claude Code software factory companion for megapowers: deterministic enforcement hooks with graceful binary bootstrap, slash commands (/ready, /factory, /verify, /sync, /review), and an independent verifier subagent.",
-  "version": "0.61.2",
+  "description": "Optional Claude Code companion with commands and a verifier. Executable hooks need a separate local binary to check edits and shell actions.",
+  "version": "0.62.0",
   "dependencies": [
     "megapowers"
   ],

@@ -5,10 +5,56 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lawzava/megapowers/internal/brand"
 )
+
+func TestDoctorOnlyClaimsConfiguration(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	pkg, err := filepath.Abs("../../packages/opencode-megapowers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".config", "opencode")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ options, detail string }{
+		{`{"enabled":false}`, "disabled"},
+		{`{"mode":"advisory"}`, "advisory"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(`{"plugins":[{"package":"`+pkg+`","options":`+tc.options+`}]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		Run([]string{"--repo", repo, "--home", home, "--json"}, &out, &out)
+		if !strings.Contains(out.String(), `"live_verified": false`) || !strings.Contains(out.String(), tc.detail) {
+			t.Errorf("missing config scope or %s: %s", tc.detail, out.String())
+		}
+	}
+}
+
+func TestDoctorScopedGuidance(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	for _, s := range []string{"", "[]"} {
+		if s != "" {
+			path := filepath.Join(home, ".config", "opencode", "opencode.json")
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(`{"plugins":`+s+`}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out bytes.Buffer
+		FormatText(&out, Inspect(repo, home))
+		if !strings.Contains(out.String(), "--opencode-package") || strings.Contains(out.String(), "`megapowers init`") {
+			t.Errorf("missing scoped guidance: %s", out.String())
+		}
+	}
+}
 
 func TestDoctorDetectsRelativeAndMissingHooks(t *testing.T) {
 	home := t.TempDir()
@@ -61,6 +107,9 @@ func TestDoctorDetectsRelativeAndMissingHooks(t *testing.T) {
 	}
 	if clean.Warnings != 0 {
 		t.Fatalf("expected 0 warnings after absolute hook + binary, got %+v", clean)
+	}
+	if !strings.Contains(out.String(), "stop=ask") {
+		t.Errorf("missing configured mode: %s", out.String())
 	}
 
 	// F12: unrelated mention of opencode-megapowers outside plugin/plugins array must NOT report ok,

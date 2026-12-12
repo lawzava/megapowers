@@ -2,11 +2,64 @@ package brand
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestCompanionModesMatchFactoryHooks(t *testing.T) {
+	raw, err := os.ReadFile("../../plugins/megapowers-factory/hooks/hooks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	var commands []string
+	for _, groups := range manifest.Hooks {
+		for _, group := range groups {
+			for _, handler := range group.Hooks {
+				commands = append(commands, handler.Command)
+			}
+		}
+	}
+	if got := HookModes(commands); got != CompanionModes {
+		t.Fatalf("factory flags: %s; reported: %s", got, CompanionModes)
+	}
+}
+
+func TestLocalPackageStatus(t *testing.T) {
+	pkg, err := filepath.Abs("../../packages/opencode-megapowers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := map[string]any{"package": pkg}
+	doc := map[string]any{"plugins": []any{item}}
+	if ok, legacy := OpenCodePluginStatus(doc, Current()); !ok || legacy {
+		t.Fatalf("real package: registered=%t legacy=%t", ok, legacy)
+	}
+	item["options"] = map[string]any{"enabled": false}
+	if ok, _ := OpenCodePluginStatus(doc, Current()); ok {
+		t.Fatal("disabled registration credited")
+	}
+	delete(item, "options")
+	item["package"] = filepath.Join(t.TempDir(), Current().OpenCodePackage)
+	if ok, _ := OpenCodePluginStatus(doc, Current()); ok {
+		t.Fatal("missing package credited")
+	}
+	item["package"] = "opencode-megapowers"
+	item["options"] = map[string]any{"mode": "invalid"}
+	if ok, _ := OpenCodePluginStatus(doc, Current()); ok {
+		t.Fatal("invalid option credited")
+	}
+}
 
 func TestCurrentAndSyncWithExtras(t *testing.T) {
 	m := Current()

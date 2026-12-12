@@ -5,22 +5,23 @@ description: "Use only when the user explicitly asks to close off, close out, or
 
 # Close Off
 
-The user invokes this skill to end the session. Never archive, delete, or close
-the current session. Report readiness only.
+Report readiness only. Never archive, delete, or close the current session.
 
 ## 1. Confirm the task is complete
 
-Apply `verify-and-finish` to the session's task.
-If in-scope work remains, do it, then run `verify-and-finish` again. A deferred
-or skipped item inside the user's request is in-scope work.
-Recheck its premise with one command, then do it or ask the user (question
-tool, else the reply). Never report ready while it is open. If something
-blocks, report the exact blocker and what it needs, skip steps 2 to 4, and
-never say the session is ready.
+Check the requested outcome. For changed artifacts use `verify-and-finish`.
+Skipped, deferred or overlooked work remains in scope unless the user agrees
+otherwise. Recheck its premise with one command, then complete it and verify
+again or ask the user (question tool, else the reply). Never report ready
+while it is open. If blocked, report the exact blocker and what it needs,
+then skip steps 2 to 4.
 
 ## 2. Record the learnings
 
-Write durable lessons into the learning surface the project designates (such
+A close-off request authorizes only the lesson entries below, not committing,
+pushing or independent memory rewrites. Respect permissions and no-retention
+rules. Skip retention if declined, unauthorized or unnecessary. Otherwise write
+durable lessons into the learning surface the project designates (such
 as `lessons.jsonl`, a lessons section, or native memory), using the narrowest
 target and direct observations (`writing-agent-instructions` evidence rules).
 Revalidate changeable facts.
@@ -31,8 +32,7 @@ class to the [correction inbox](references/correction-inbox.md), which is never
 auto-loaded. Edit other shared tracked instruction files only on request,
 never silently.
 
-`close-off` grants scoped approval for those entries only (not commits, pushes,
-or standalone memory rewrites). With no durable lesson, skip this step and say so.
+Report only the topic and destination of retained lessons.
 
 ## 3. Clean up what this session created
 

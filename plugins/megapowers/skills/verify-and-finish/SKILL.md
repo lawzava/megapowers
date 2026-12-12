@@ -9,7 +9,9 @@ Check whether the outcome already holds with the cheapest fresh oracle. Report
 a verified no-op before broad checks only if no work, review, or manual gate
 remains; an external no-op needs external readback.
 
-Run each acceptance oracle fresh against the current artifact. Read the whole
+Respect limits on running checks. If asked whether a previous run proves
+a later edit, say it does not. Run each authorized acceptance oracle fresh
+against the current artifact. Read the whole
 result; claim only what it proves. An empty search proves absence only after
 finding a known positive. Never weaken a test, baseline, threshold, or predicate
 to obtain a pass. After any code change that touches tests, baselines,
@@ -27,7 +29,7 @@ or user-visible outcomes. Recurrence claims need schedule, hook, or config readb
 
 Run affected user journeys through the user's surface; name agreed substitutes'
 limits. For web or UI changes, follow [visual QA](references/visual-qa.md).
-After driving one journey twice, offer a repeatable
+For recurring journeys, offer a repeatable
 [verification driver](references/verification-driver.md). Map each requirement
 to fresh evidence or a gap. Join every requested review before finishing;
 follow user rules for `independent-review`.
@@ -38,9 +40,11 @@ review packages and evidence under `$TMPDIR` unless asked otherwise. Report
 review provenance. Confirm target branch and authority before commits,
 publication, merges, or branch/worktree deletion. For cross-session resumption,
 use the [handoff guide](references/handoff.md); for PRs, the
-[PR body guide](references/pr-body.md). Its 80/20 review summary and its
-verification artifacts for a user-interface or stateful change apply to any handoff.
+[PR body guide](references/pr-body.md).
 
-Open with `VERIFIED: <claim>` only when every required criterion has fresh oracle
-evidence; state what that evidence does not cover. Otherwise use
-`NOT VERIFIED. Remaining: <gap>`, citing the rule or result behind each gap.
+State the result, the check and what that evidence does not cover.
+Formal verification means an explicit request or required gate for a
+pass/fail verdict against acceptance criteria, not a routine status update.
+For formal verification only, lead with `VERIFIED: <claim>` when every
+criterion has fresh oracle evidence or `NOT VERIFIED. Remaining: <gap>`
+when any is missing. Cite the rule or result behind each gap.

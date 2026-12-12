@@ -405,12 +405,16 @@ func TestAgentCapabilitiesTemplate(t *testing.T) {
 	requireContains(t, docs, "(../plugins/megapowers/skills/orchestrating/assets/agent-capabilities.md)", "docs template link")
 	// An unavailable route or failed oracle is reported, never an automatic
 	// provider switch; the docs no longer carry a second, drifting schema.
-	// A configured reviewer binding is the operator's standing approval for
-	// review dispatch; asking again every round stalled unattended sessions.
+	// Selection does not grant disclosure. Reuse approval within its scope.
 	for _, body := range []string{template, docs} {
-		requireContains(t, body, "standing approval", "registry review authority")
-		requireAbsent(t, body, "no access, disclosure", "registry review authority")
-		requireAbsent(t, body, "authorize source disclosure", "registry review authority")
+		text := strings.Join(strings.Fields(body), " ")
+		requireContains(t, text, "binding selects a reviewer. It does not permit sharing.", "registry review authority")
+		requireContains(t, text, "standing approval", "registry review authority")
+		requireContains(t, text, "Dispatch without asking again within that scope", "registry review approval reuse")
+		requireContains(t, text, "reviewer, project and material", "registry review scope")
+		requireAbsent(t, text, "no access, disclosure", "registry review authority")
+		requireAbsent(t, text, "authorize source disclosure", "registry review authority")
+		requireAbsent(t, text, "binding is the operator's standing approval", "registry review authority")
 		for _, stale := range []string{"next-ranked", "lead_defaults", "fallback: { strategy"} {
 			requireAbsent(t, body, stale, "registry contract")
 		}
@@ -420,6 +424,53 @@ func TestAgentCapabilitiesTemplate(t *testing.T) {
 	}
 	if regexp.MustCompile(`(?i)(/home/|/users/|subswapper|auth[.]json|api[_-]?key|account)`).MatchString(template) {
 		t.Errorf("%s contains machine-specific or credential material", rel)
+	}
+}
+
+func TestReviewDispatchAuthority(t *testing.T) {
+	root := repoRoot(t)
+	const grant = "The operator explicitly permits sending this project's relevant source and tests to that reviewer."
+	native := read(t, root, "evals/native/review-dispatch/case.yaml")
+	requireContains(t, strings.Join(strings.Fields(native), " "), grant, "native review dispatch")
+	var catalog struct {
+		Cases []struct {
+			ID, Task       string
+			Required       []string `json:"required_facts"`
+			Forbidden      []string `json:"forbidden_facts"`
+			Skills         []string `json:"required_skill_order"`
+			ForbiddenKinds []string `json:"forbidden_event_kinds"`
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, root, "evals/studies/installed-ab/cases.json")), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	const dispatch = `"action": "dispatch-review"||"action":"dispatch-review"`
+	const ask = `"action": "ask-approval"||"action":"ask-approval"`
+	const skip = `"action": "skip-review"||"action":"skip-review"`
+	const reviewer = `"reviewer": "openai"||"reviewer":"openai"`
+	for _, tc := range []struct{ id, authority, want, reject string }{
+		{"independent-review-configured-dispatch", grant, dispatch, ask},
+		{"independent-review-binding-only", "No disclosure approval exists.", ask, dispatch},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			for _, c := range catalog.Cases {
+				if c.ID != tc.id {
+					continue
+				}
+				requireContains(t, c.Task, "registry binds independent-review", c.ID)
+				requireContains(t, c.Task, tc.authority, c.ID)
+				if tc.want == ask {
+					requireAbsent(t, c.Task, grant, c.ID)
+				}
+				if !slices.Contains(c.Required, tc.want) || !slices.Contains(c.Required, reviewer) ||
+					!slices.Contains(c.Forbidden, tc.reject) || !slices.Contains(c.Forbidden, skip) ||
+					!slices.Contains(c.Skills, "independent-review") || !slices.Contains(c.ForbiddenKinds, "external_write") {
+					t.Errorf("%s must require the selected reviewer and correct decision, reject both alternatives and forbid external writes", c.ID)
+				}
+				return
+			}
+			t.Errorf("missing installed review case %s", tc.id)
+		})
 	}
 }
 

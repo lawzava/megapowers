@@ -18,14 +18,15 @@ decision.
 ## Ask in rounds
 
 The frontier is every open decision whose prerequisites are settled. Ask the
-whole frontier in one round. Number each question. Give each question one
+whole frontier in one round unless the user asks for one question at a time
+in this interview. Number each question. Give each question one
 recommended answer and its tradeoff, worded so that "yes" accepts the
 recommendation. A question that depends on another open
 question belongs to a later round. After each round, wait for the answers,
 update the tree, and recompute the frontier. Open each round with a short
 restatement of settled decisions and open branches; the restated tree, not
 earlier history, carries the interview state. Rounds are requested depth: they
-may exceed a standing prose cap or one-at-a-time question rule but stay
+may exceed a standing prose cap or default pacing rule but stay
 scannable.
 
 ## Resolve facts yourself

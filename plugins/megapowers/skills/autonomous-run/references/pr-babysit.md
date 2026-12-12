@@ -1,18 +1,19 @@
 # Pull request babysitting
 
-Use this reference when an approved goal keeps a pull request moving toward
-merge-ready. The charter names the pull requests, the branches you may push,
+For `check` ("is it green?"), read once and stop. For a watch, monitor and
+report until the agreed stop. Neither needs a file or permits mutations.
+
+For ongoing work, the approved scope names the PRs, the branches you may push,
 and whether you may reply to or resolve review threads. Pushes and thread
-replies are outward writes under `safe-effects`; without charter authority,
+replies are outward writes under `safe-effects`; without explicit authority,
 prepare them and ask.
 
 ## Mode
 
-Record one mode in the charter:
+Apply only the steps authorized for the chosen mode:
 
-- `check`: one status pass and a report. Use it for "check on", "is it green",
-  and small or documentation-only changes.
-- `threads`: answer review threads and change nothing else.
+- `threads`: answer review threads and change nothing else. Report proposed
+  fixes instead of applying them.
 - `drive`: loop until the forge reports the pull request merge-ready.
 
 For a stack, work only the lowest unmerged pull request. Read and batch threads
@@ -20,10 +21,11 @@ above it, but do not fix them at the cost of restarting its checks. Do not
 rebase, retarget, force-push, or rewrite a stack from inside a babysitting run;
 report the needed rebase and the branch that needs it.
 
-## Order of work
+## Order of work for `drive`
 
-Handle conflicts, then review threads, then CI. Batch known fixes into one push.
-A merge conflict is reported, not resolved inside the run.
+Check authority separately for edits, pushes, replies, resolutions and reruns.
+Report conflicts without resolving them. Handle review threads, then CI.
+Batch known fixes into one authorized push.
 
 ## CI failures
 
@@ -33,7 +35,7 @@ Classify every failure before any retrigger:
   cause. A change can break a consumer in an untouched file.
 - Fix failures caused by the change. If the evidence points to a stale base,
   check `git merge-base --is-ancestor <base-tip> HEAD` and report a needed rebase.
-- A suspected flake or infrastructure failure earns one fresh run. An identical
+- If authorized, retry a suspected flake or infrastructure failure once. An identical
   second failure ends blind retries and requires diagnosis; repetition alone
   does not establish that the failure is deterministic.
 
@@ -48,7 +50,8 @@ command lines: write each reply to a file and post it from that file.
 Classify each thread:
 
 - `fix`: a plausible correctness, security, privacy, data-loss, auth, billing,
-  migration, idempotency, or concurrency defect. Fix it with a failing test
+  migration, idempotency, or concurrency defect. In authorized `drive` mode,
+  fix it with a failing test
   first in the pull request that owns the code, push, then reply with the
   commit.
 - `dismiss`: the current code or a documented project pattern disproves the

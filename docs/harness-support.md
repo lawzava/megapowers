@@ -3,7 +3,7 @@
 Last reviewed: 2026-12-11 (UTC), against Claude Code 2.1.332 and Codex
 0.172.0.
 
-Current stable Claude Code and Codex remain the tested plugin install targets.
+Claude Code and Codex remain the tested core plugin install targets.
 The harness-neutral skills and their supporting files may be copied into other
 Agent Skills harnesses; that is not a tested plugin installation. Configure
 native agent/reviewer bindings, isolation, permissions and any hooks locally.
@@ -20,6 +20,33 @@ native agent/reviewer bindings, isolation, permissions and any hooks locally.
 | Independent review provider | Another available model under user reviewer instructions | Another available model under user reviewer instructions |
 | Credentialed installed A/B | Optional diagnostic | Optional diagnostic |
 | Exact-tag install smoke | Post-publish check | Post-publish check |
+
+## Installation diagnostics
+
+The passive core ships no executable code or gates. Harness permissions and
+OS controls remain the enforcement boundary. The [CLI](../packages/cli/README.md)
+and integrations below are optional, not additional core install targets.
+The companion's [verifier](../plugins/megapowers-factory/agents/verifier.md)
+has Bash access. Its read-only instruction is not a sandbox.
+
+These configuration details come from [init](../internal/harnessinit/hooks.go),
+[OpenCode registration](../internal/harnessinit/opencode.go)
+and [adapter code](../internal/enforce/), not live tests of every host.
+
+| Setup | Default user file | What to look for |
+|---|---|---|
+| Claude Code companion | Plugin manager, [hook definitions](../plugins/megapowers-factory/hooks/hooks.json) | Confirmation on matched shell/edit calls, advisory Stop. Missing binary skips checks. |
+| Claude standalone | `~/.claude/settings.json` | Start, shell/edit pre-checks, post-tool receipts, Stop and compaction. Don't combine with companion. |
+| Codex standalone | `~/.codex/hooks.json` | Start, Bash and Stop only. `ask` means blocking Bash guard and advisory Stop. No post-tool receipt hook. |
+| Cursor adapter | `~/.cursor/hooks.json` | Shell pre-check and stop follow-up, not a blocking Stop or edit check. |
+| Antigravity adapter | `~/.gemini/config/hooks.json` | Start, command/edit pre- and post-checks. Only `block` can block Stop. |
+| [OpenCode V2](../packages/opencode-megapowers/README.md) | `~/.config/opencode/opencode.json` | Local package in `plugins`, separate from `skills`. Turn-end check is advisory. |
+
+Use [scoped preview and undo](install.md#optional-local-checks). The CLI's
+home-relative paths may differ from custom host profiles. `doctor` checks
+configuration, not live delivery. Check the actual host's plugin or hook
+activity after restarting. Don't infer a successful test from a receipt:
+the command may not cover your change.
 
 ## Shared contract
 
@@ -56,8 +83,9 @@ and implicit non-selection separately.
 `independent-review` supplies guidance for another available model, using
 native subagents or native review. Cross-vendor review
 is preferred but optional. Global CLAUDE.md or AGENTS.md instructions define
-independence and reviewer choice. Inspect secrets and disclosure scope before
-sending off-machine. No review launcher ships with the skill.
+independence and reviewer choice. A binding alone doesn't authorize sharing
+project contents. Check for secrets and a grant covering the recipient and
+material before sending. No review launcher ships with the skill.
 
 Install smoke verifies the cached invocation-policy file and native skill
 discovery. Codex 0.162.0 does not expose invocation policy in `skills/list`,
@@ -99,26 +127,6 @@ registry can describe relative capabilities and native bindings for the lead's
 selection. It is advisory input: harness and repository policy still decide
 what exists and what is authorized.
 
-## Installation diagnostics
-
-The plugin ships no executable code. Optional doctor and setup guidance live
-in repository-only [extras](../extras/README.md), outside installed skills.
-
-The passive core plugin (`plugins/megapowers`) supplies no destructive-command
-guard, completion gate, effect gate, or git discard gate. Harness permissions
-and OS controls remain the enforcement boundary; `verify-and-finish` and
-`safe-effects` supply guidance. Opt-in Tier 2 deterministic enforcement ships
-separately outside `plugins/megapowers/`:
-
-- Unified Go CLI (`cmd/megapowers` / `packages/cli` / Homebrew) with `init`,
-  `doctor`, `enforce` (Claude Code, Codex CLI, and Cursor native protocol),
-  `scopecheck`, `blueprint`, and `ready`.
-- Optional Claude Code companion plugin (`plugins/megapowers-factory`) with
-  graceful hook delegation, slash commands (`/ready`, `/factory`, `/verify`,
-  `/sync`, `/review`), and a read-only `verifier` subagent.
-- Standalone OpenCode V2 plugin (`packages/opencode-megapowers`) and
-  repository-only adapters in `extras/enforcement/`.
-
 ## Freshness policy
 
 A support claim must be checked against a current CLI, the checked-in native
@@ -146,21 +154,21 @@ authorize automatic policy adoption. Keep claims uncertain until tested.
 [
   {
     "source": "https://code.claude.com/docs/en/skills",
-    "reviewed": "2026-12-11",
+    "reviewed": "2026-12-12",
     "cli": "claude",
     "version": "2.1.332",
     "oracle": ["scripts/validate.sh", "evals/studies/trigger-recall/policy_test.go"]
   },
   {
     "source": "https://code.claude.com/docs/en/output-styles",
-    "reviewed": "2026-12-11",
+    "reviewed": "2026-12-12",
     "cli": "claude",
     "version": "2.1.332",
     "oracle": ["scripts/validate.sh", "extras/output-styles/megapowers.md"]
   },
   {
     "source": "https://learn.chatgpt.com/docs/build-skills",
-    "reviewed": "2026-12-11",
+    "reviewed": "2026-12-12",
     "cli": "codex",
     "version": "0.172.0",
     "oracle": ["scripts/codex-install-smoke.sh", "evals/studies/trigger-recall/policy_test.go"]

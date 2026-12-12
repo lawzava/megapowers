@@ -2,7 +2,7 @@
 
 Use this reference when the user asks for a repeatable way to drive the
 project's real user journey, such as a project skill, script, or journey map,
-or after you drove the same journey by hand twice. It writes project files, so
+or when the journey recurs. It writes project files, so
 offer it and build it only after the user agrees. Put the fixed steps (launch,
 readiness, teardown) in a script the driver calls, so every agent runs them
 the same way and only the judgment stays in prose.

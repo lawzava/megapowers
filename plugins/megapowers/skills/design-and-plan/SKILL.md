@@ -8,9 +8,9 @@ description: "Settle architecture tradeoffs, product specs, and multi-step plans
 ## Understand the system
 
 Read repository instructions, entry points, callers, conventions, and tests.
-Establish blast radius and evidence for safety across wire formats, stored
-data, and flags. Name the one fact that makes the change safe and unread areas
-that could change the decision.
+Check affected contracts, stored data and flags. Name the evidence for
+safety and unread areas that could change the decision. If one fact settles
+a reversible choice, state the decision and its check inline and stop.
 
 Check existing code, standard library, platform features, and dependencies
 before custom design. Defer speculative needs, not requirements or acceptance criteria.
@@ -39,15 +39,13 @@ before/after browser proof. Gate dual-path migrations with temporary lint that f
 Use requirement IDs and deltas only when the repository uses them.
 When an `openspec/` directory exists, read [OpenSpec conventions](references/openspec.md).
 Otherwise keep requirements and evidence inline unless a durable artifact is
-required. Do not create new directories or scaffolding. Small reversible changes with
-clear scope, risks, and oracle need no durable plan.
+required. Do not create new directories or scaffolding.
 
 ## Produce an executable handoff
 
-Name the outcome, acceptance criteria, and verification commands. Give each
-task an ID, owned files, prerequisites, and contracts it consumes and produces.
-Use [task contracts](references/task-contracts.md) when a multi-worker handoff
-needs detailed acceptance fences; the inline fields suffice for a simple plan.
+Name the outcome, acceptance criteria, and verification commands. When others
+will coordinate work from the plan, use [task contracts](references/task-contracts.md)
+for task IDs, owned files, prerequisites and contracts each task consumes and produces.
 Keep implementation choices open unless the contract fixes a
 signature. Start behavior tasks with a failing test. Slice
 tasks vertically, each verifiable alone. Stage wide interface or schema changes as expand, migrate callers, then

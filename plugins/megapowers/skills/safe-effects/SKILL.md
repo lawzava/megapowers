@@ -10,7 +10,9 @@ description: "Confirm exact target, effect, and scope before external writes, se
 Authorization must cover the exact target, effect, environment, and scope. A
 general request, inferred intent, or permission to prepare or draft is not
 authority for an external write. An approval lasts the session for the same
-effect, target, and environment; do not ask again.
+effect, target, environment and scope unless limited or revoked. Approval to
+post a specific draft to #launch still covers that pending post after a
+pause, not a second channel or a duplicate post.
 
 ## Connectors, messages, and disclosure
 
@@ -38,9 +40,9 @@ and bind results to those IDs.
 
 Irreversible, sensitive, or high-blast actions need explicit approval
 immediately before first execution; autonomous runs never broaden authority.
-When the user is present and orders a change, repository clauses limiting
-autonomous agents do not add a second refusal gate: confirm the boundary once,
-then execute inside it. When asking, list remaining outward effects and offer
+A direct instruction can satisfy a rule requiring human approval, not a
+prohibition. A production freeze still blocks an approved deploy.
+When asking, list remaining outward effects and offer
 one reply naming each effect and target, such as "I allow posting to #launch
 and pushing to main". When the user must run a command, give one complete line
 with real paths in a fenced block.

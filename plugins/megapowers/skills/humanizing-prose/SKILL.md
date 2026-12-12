@@ -29,9 +29,10 @@ investigation. Choose paragraphs, lists, and headings for the reader's task.
 
 ## Machine-prose markers
 
-The quoted phrases are examples. Cut the move, not only the phrase.
+Use these as defaults for new prose. Preserve quotations, deliberate
+punctuation and the speaker's own voice.
 
-- No em dashes or spaced hyphens as dashes, even if the source uses them.
+- Avoid em dashes and spaced hyphens as dashes unless requested or quoted.
 - No `**Label:**` lead-ins unless a template requires them, no headings on
   short messages, or summary headers that restate the body.
 - No "not X but Y" framing, rhetorical questions, or announcements of
