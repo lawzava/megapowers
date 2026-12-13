@@ -563,18 +563,112 @@ test('F1: V2 omitted or undefined cwd sources fall back; a valid string wins', a
 
 // F2: process.cwd() runs only when every cwd candidate is undefined. A host
 // with a deleted working directory must still record receipts from a valid cwd.
+// The stub throws and counts only calls from the plugin's cwd fallback
+// (defaultCwd); other callers, such as path.resolve, get the real cwd.
 function stubThrowingCwd(t) {
   const original = process.cwd;
-  process.cwd = () => {
-    throw new Error('ENOENT: uv_cwd');
+  const calls = { fallback: 0 };
+  process.cwd = function stubCwd() {
+    if (/\bat defaultCwd\b/.test(new Error().stack || '')) {
+      calls.fallback++;
+      throw new Error('ENOENT: uv_cwd');
+    }
+    return original.call(process);
   };
   t.after(() => {
     process.cwd = original;
   });
-  return () => {
+  const restore = () => {
     process.cwd = original;
   };
+  restore.calls = calls;
+  return restore;
 }
+
+// The stub must see fallback calls, or a zero count proves nothing.
+test('F2: the process.cwd stub counts fallback calls when every candidate is undefined', async (t) => {
+  quietConsole(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker });
+  const restore = stubThrowingCwd(t);
+  try {
+    await v1Caller(plugin, 'f2probe', {})('e1', 'edit', { file_path: '/repo/x.py', new_string: 'x()' });
+  } finally {
+    restore();
+  }
+  assert.ok(restore.calls.fallback > 0, 'fallback process.cwd call counted');
+});
+
+// F1: candidates are read lazily. A lower-priority getter that throws or
+// returns a stale dir must not run once a higher-priority candidate is defined.
+function throwingGetter(obj, key, reads) {
+  Object.defineProperty(obj, key, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      reads[key] = (reads[key] || 0) + 1;
+      throw new Error(`unused ${key} getter read`);
+    },
+  });
+}
+
+test('F1: V1 never reads options.cwd when input.cwd is defined', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  for (const [name, cwd, check] of [
+    ['valid', repo, (obs) => assertUsesCwd(obs, repo, 'V1 lazy valid')],
+    ['malformed', null, (obs) => assertUnknownCwd(obs, join(repo, 'main.go'), 'V1 lazy malformed')],
+  ]) {
+    const reads = {};
+    const options = { receiptTracker: createSessionReceiptTracker() };
+    throwingGetter(options, 'cwd', reads);
+    const plugin = createMegapowersEnforcePlugin(options);
+    const restore = stubThrowingCwd(t);
+    const sid = `v1lazy_${name}`;
+    let obs;
+    try {
+      obs = await runReceiptSequence(options.receiptTracker, sid, join(repo, 'main.go'), v1Caller(plugin, sid, { cwd }));
+    } finally {
+      restore();
+    }
+    check(obs);
+    assert.deepEqual(reads, {}, `V1 ${name}: options.cwd never read`);
+    assert.equal(restore.calls.fallback, 0, `V1 ${name}: process.cwd fallback never called`);
+  }
+  assert.deepEqual(errors.filter((e) => /session (receipt|baseline) error/.test(e)), []);
+});
+
+test('F1: V2 setup never reads ctx.worktree or ctx.cwd when ctx.directory is defined', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  for (const [name, directory, check] of [
+    ['valid', repo, (obs) => assertUsesCwd(obs, repo, 'V2 lazy valid')],
+    ['malformed', null, (obs) => assertUnknownCwd(obs, join(repo, 'main.go'), 'V2 lazy malformed')],
+  ]) {
+    const reads = {};
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    ctx.directory = directory;
+    throwingGetter(ctx, 'worktree', reads);
+    throwingGetter(ctx, 'cwd', reads);
+    const restore = stubThrowingCwd(t);
+    const sid = `v2lazy_${name}`;
+    let obs;
+    let dispose;
+    try {
+      dispose = await plugin.setup(ctx);
+      obs = await runReceiptSequence(tracker, sid, join(repo, 'main.go'), v2Caller(hooks, sid, {}));
+    } finally {
+      restore();
+    }
+    await dispose();
+    check(obs);
+    assert.deepEqual(reads, {}, `V2 ${name}: ctx.worktree and ctx.cwd never read`);
+    assert.equal(restore.calls.fallback, 0, `V2 ${name}: process.cwd fallback never called`);
+  }
+  assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
+});
 
 test('F2: V1 with a valid input.cwd records receipts when process.cwd throws', async (t) => {
   const errors = quietConsole(t);
@@ -590,6 +684,7 @@ test('F2: V1 with a valid input.cwd records receipts when process.cwd throws', a
   }
   assertUsesCwd(obs, repo, 'V1 throwing process.cwd');
   assert.equal(obs.testFresh, true, 'V1 go test pass recorded');
+  assert.equal(restore.calls.fallback, 0, 'V1 process.cwd fallback never called');
   assert.deepEqual(errors.filter((e) => /session (receipt|baseline) error/.test(e)), []);
 });
 
@@ -612,5 +707,6 @@ test('F2: V2 setup with a valid ctx.directory succeeds and records when process.
   await dispose();
   assertUsesCwd(obs, repo, 'V2 throwing process.cwd');
   assert.equal(obs.testFresh, true, 'V2 go test pass recorded');
+  assert.equal(restore.calls.fallback, 0, 'V2 process.cwd fallback never called');
   assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
 });
