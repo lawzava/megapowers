@@ -362,3 +362,39 @@ test('F2: non-git dir -> ensureBaseline -> git init + write main.go -> record ->
   assert.equal(res.decision, 'block');
   assert.match(res.reason, /main\.go/);
 });
+
+test('non-string cwd is treated as unknown: record does not throw and still records edits', () => {
+  for (const [label, cwd] of [['object', { path: '/repo' }], ['number', 42], ['undefined', undefined], ['empty', '']]) {
+    const tracker = createSessionReceiptTracker();
+    const sid = `s-cwd-${label}`;
+    assert.equal(tracker.ensureBaseline(sid, cwd), undefined, label);
+    const r1 = edit(tracker, sid, cwd, '/repo/main.go');
+    assert.deepEqual(r1.modifiedCodeFiles, ['/repo/main.go'], label);
+    assert.equal(r1.verificationFresh, false, label);
+    assert.equal(bash(tracker, sid, cwd, 'go test ./...', { output: 'ok', metadata: { exit: 0 } }).verificationFresh, true, label);
+    const r2 = edit(tracker, sid, cwd, 'dir\\other.go');
+    assert.equal(r2.verificationFresh, false, label);
+    assert.deepEqual(r2.unverifiedCodeFiles, ['dir/other.go'], label);
+  }
+});
+
+test('valid string cwd: edit after a passing gate invalidates the pass and keeps relative paths', (t) => {
+  const repo = scratchDir(t);
+  const tracker = createSessionReceiptTracker();
+  edit(tracker, 's-str', repo, join(repo, 'main.go'));
+  assert.equal(bash(tracker, 's-str', repo, 'go test ./...', passingBash).verificationFresh, true);
+  const r = edit(tracker, 's-str', repo, join(repo, 'pkg', 'b.go'));
+  assert.equal(r.verificationFresh, false);
+  assert.deepEqual(r.unverifiedCodeFiles, ['pkg/b.go']);
+  assert.deepEqual(r.modifiedCodeFiles, ['main.go', 'pkg/b.go']);
+});
+
+test('shell gate with missing response never marks verification fresh', (t) => {
+  const repo = scratchDir(t);
+  const tracker = createSessionReceiptTracker();
+  edit(tracker, 's-noresp', repo, join(repo, 'main.go'));
+  for (const response of [undefined, null, {}, '']) {
+    assert.equal(bash(tracker, 's-noresp', repo, 'go test ./...', response).verificationFresh, false, JSON.stringify(response));
+  }
+  assert.equal(tracker.record({ sessionID: 's-noresp', cwd: repo, tool: 'Bash', args: { command: 'go test ./...' } }).verificationFresh, false);
+});

@@ -360,3 +360,350 @@ test('F6: conflicting target paths across sibling containers are detected as con
     await dispose();
   }
 });
+
+test('V2 with non-string ctx.directory records edits and a later edit invalidates a passing gate', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newTempGitRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+  const { ctx, hooks } = mockCtx();
+  ctx.directory = { path: repo };
+  const dispose = await plugin.setup(ctx);
+  const before = hooks.get('tool.execute.before');
+  const after = hooks.get('tool.execute.after');
+  const file = join(repo, 'main.go');
+
+  await before({ id: 'e1', tool: 'edit', sessionID: 'ses_obj', messageID: 'm1', input: { file_path: file, new_string: 'x()' } });
+  await after({ id: 'e1', tool: 'edit', sessionID: 'ses_obj', messageID: 'm1' });
+  assert.deepEqual(tracker.get('ses_obj')?.modifiedCodeFiles, [file]);
+
+  await before({ id: 's1', tool: 'bash', sessionID: 'ses_obj', messageID: 'm2', input: { command: 'go test ./...' } });
+  await after({ id: 's1', tool: 'bash', sessionID: 'ses_obj', messageID: 'm2', output: { output: 'ok', metadata: { exit: 0 } } });
+  assert.equal(tracker.get('ses_obj').verificationFresh, true);
+
+  await before({ id: 'e2', tool: 'edit', sessionID: 'ses_obj', messageID: 'm3', input: { file_path: file, new_string: 'y()' } });
+  await after({ id: 'e2', tool: 'edit', sessionID: 'ses_obj', messageID: 'm3' });
+  const r = tracker.get('ses_obj');
+  assert.equal(r.verificationFresh, false);
+  assert.deepEqual(r.unverifiedCodeFiles, [file]);
+  assert.deepEqual(errors.filter((e) => /session receipt error/.test(e)), []);
+  await dispose();
+});
+
+test('V1 with non-string input.cwd records edits and a later edit invalidates a passing gate', async (t) => {
+  const errors = quietConsole(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker });
+  const cwd = { path: '/repo' };
+  await plugin['tool.execute.before']({ tool: 'edit', sessionID: 'v1o', callID: 'c1', cwd }, { args: { filePath: '/repo/x.py', newString: 'print(1)' } });
+  await plugin['tool.execute.after']({ tool: 'edit', sessionID: 'v1o', callID: 'c1', cwd }, { title: '', output: '', metadata: {} });
+  assert.deepEqual(tracker.get('v1o')?.modifiedCodeFiles, ['/repo/x.py']);
+  await plugin['tool.execute.before']({ tool: 'bash', sessionID: 'v1o', callID: 'c2', cwd }, { args: { command: 'pytest -q' } });
+  await plugin['tool.execute.after']({ tool: 'bash', sessionID: 'v1o', callID: 'c2', cwd }, { title: '', output: '3 passed', metadata: { exit: 0 } });
+  assert.equal(tracker.get('v1o').verificationFresh, true);
+  await plugin['tool.execute.before']({ tool: 'edit', sessionID: 'v1o', callID: 'c3', cwd }, { args: { filePath: '/repo/x.py', newString: 'print(2)' } });
+  await plugin['tool.execute.after']({ tool: 'edit', sessionID: 'v1o', callID: 'c3', cwd }, { title: '', output: '', metadata: {} });
+  assert.equal(tracker.get('v1o').verificationFresh, false);
+  assert.deepEqual(errors.filter((e) => /session receipt error/.test(e)), []);
+});
+
+// F1: receipt cwd candidates. An omitted or undefined property falls back to
+// the next host-level source; a present malformed value makes the cwd unknown.
+const MALFORMED_CWDS = [['empty', ''], ['null', null], ['zero', 0], ['false', false], ['object', { path: '/x' }]];
+const GATE = './custom-gate --all';
+
+// A git repo with a blueprint gate only it defines: using it as cwd shows up as
+// a captured baseline, a relative display path, and a recognized gate.
+function newGatedRepo(t) {
+  const dir = newTempGitRepo(t);
+  writeFileSync(join(dir, 'blueprint.json'), JSON.stringify({ gates: { check: GATE } }));
+  return dir;
+}
+
+// Runs edit -> gate pass -> go test pass -> edit through before/after hooks.
+// `call(id, tool, input, output)` drives one tool call; returns observations.
+async function runReceiptSequence(tracker, sid, file, call) {
+  await call('e1', 'edit', { file_path: file, new_string: 'x()' });
+  const afterEdit = tracker.get(sid);
+  await call('g1', 'bash', { command: GATE }, { output: 'ok', metadata: { exit: 0 } });
+  const gateFresh = tracker.get(sid).verificationFresh;
+  await call('t1', 'bash', { command: 'go test ./...' }, { output: 'ok', metadata: { exit: 0 } });
+  const testFresh = tracker.get(sid).verificationFresh;
+  await call('e2', 'edit', { file_path: file, new_string: 'y()' });
+  return { afterEdit, gateFresh, testFresh, final: tracker.get(sid) };
+}
+
+function v1Caller(plugin, sid, input) {
+  return async (callID, tool, args, output = { title: '', output: '', metadata: {} }) => {
+    await plugin['tool.execute.before']({ tool, sessionID: sid, callID, ...input }, { args });
+    await plugin['tool.execute.after']({ tool, sessionID: sid, callID, ...input }, output);
+  };
+}
+
+function v2Caller(hooks, sid, extra) {
+  return async (id, tool, input, output) => {
+    await hooks.get('tool.execute.before')({ id, tool, sessionID: sid, messageID: id, input, ...extra });
+    await hooks.get('tool.execute.after')({ id, tool, sessionID: sid, messageID: id, ...(output ? { output } : {}), ...extra });
+  };
+}
+
+function assertUnknownCwd(obs, file, label) {
+  assert.deepEqual(obs.afterEdit?.modifiedCodeFiles, [file], `${label}: edit recorded with absolute path`);
+  assert.equal(obs.afterEdit.baselineCaptured, false, `${label}: no baseline from fallback or process.cwd`);
+  assert.equal(obs.gateFresh, false, `${label}: fallback blueprint gate not used`);
+  assert.equal(obs.testFresh, true, `${label}: generic verification still recorded`);
+  assert.equal(obs.final.verificationFresh, false, `${label}: later edit invalidates the pass`);
+}
+
+function assertUsesCwd(obs, repo, label) {
+  assert.deepEqual(obs.afterEdit?.modifiedCodeFiles, ['main.go'], `${label}: display path relative to ${repo}`);
+  assert.equal(obs.afterEdit.baselineCaptured, true, `${label}: baseline captured`);
+  assert.equal(obs.afterEdit.baselineCwd, repo, `${label}: baseline from expected dir`);
+  assert.equal(obs.gateFresh, true, `${label}: blueprint gate recognized`);
+  assert.equal(obs.final.verificationFresh, false, `${label}: later edit invalidates the pass`);
+}
+
+test('F1: V1 malformed input.cwd makes the receipt cwd unknown, never options.cwd or process.cwd', async (t) => {
+  const errors = quietConsole(t);
+  const fallback = newGatedRepo(t);
+  const file = join(fallback, 'main.go');
+  for (const [name, cwd] of MALFORMED_CWDS) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker, cwd: fallback });
+    const sid = `v1m_${name}`;
+    assertUnknownCwd(await runReceiptSequence(tracker, sid, file, v1Caller(plugin, sid, { cwd })), file, `V1 ${name}`);
+  }
+  assert.deepEqual(errors.filter((e) => /session (receipt|baseline) error/.test(e)), []);
+});
+
+test('F1: V1 omitted or undefined input.cwd falls back to options.cwd; a valid string wins', async (t) => {
+  const fallback = newGatedRepo(t);
+  const other = newGatedRepo(t);
+  for (const [name, input] of [['omitted', {}], ['undefined', { cwd: undefined }]]) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker, cwd: fallback });
+    const sid = `v1f_${name}`;
+    assertUsesCwd(await runReceiptSequence(tracker, sid, join(fallback, 'main.go'), v1Caller(plugin, sid, input)), fallback, `V1 ${name}`);
+  }
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker, cwd: fallback });
+  assertUsesCwd(await runReceiptSequence(tracker, 'v1v', join(other, 'main.go'), v1Caller(plugin, 'v1v', { cwd: other })), other, 'V1 valid');
+});
+
+test('F1: V2 malformed ctx.directory makes the receipt cwd unknown, never ctx.worktree or process.cwd', async (t) => {
+  const errors = quietConsole(t);
+  const fallback = newGatedRepo(t);
+  const file = join(fallback, 'main.go');
+  for (const [name, directory] of MALFORMED_CWDS) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    ctx.directory = directory;
+    ctx.worktree = fallback;
+    ctx.cwd = fallback;
+    const dispose = await plugin.setup(ctx);
+    const sid = `v2d_${name}`;
+    assertUnknownCwd(await runReceiptSequence(tracker, sid, file, v2Caller(hooks, sid, {})), file, `V2 directory ${name}`);
+    await dispose();
+  }
+  assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
+});
+
+test('F1: V2 malformed event.cwd makes the receipt cwd unknown, never the setup directory', async (t) => {
+  const errors = quietConsole(t);
+  const fallback = newGatedRepo(t);
+  const file = join(fallback, 'main.go');
+  for (const [name, cwd] of MALFORMED_CWDS) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    ctx.directory = fallback;
+    const dispose = await plugin.setup(ctx);
+    const sid = `v2e_${name}`;
+    assertUnknownCwd(await runReceiptSequence(tracker, sid, file, v2Caller(hooks, sid, { cwd })), file, `V2 event ${name}`);
+    await dispose();
+  }
+  assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
+});
+
+test('F1: V2 omitted or undefined cwd sources fall back; a valid string wins', async (t) => {
+  const fallback = newGatedRepo(t);
+  const other = newGatedRepo(t);
+  const cases = [
+    ['directory omitted', {}, {}],
+    ['directory undefined', { directory: undefined }, {}],
+    ['event cwd omitted', { directory: fallback }, {}],
+    ['event cwd undefined', { directory: fallback }, { cwd: undefined }],
+  ];
+  for (const [name, ctxProps, extra] of cases) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    Object.assign(ctx, ctxProps);
+    if (!('directory' in ctxProps) || ctxProps.directory === undefined) ctx.worktree = fallback;
+    const dispose = await plugin.setup(ctx);
+    const sid = `v2f_${name.replace(/ /g, '_')}`;
+    assertUsesCwd(await runReceiptSequence(tracker, sid, join(fallback, 'main.go'), v2Caller(hooks, sid, extra)), fallback, `V2 ${name}`);
+    await dispose();
+  }
+  for (const [name, ctxProps, extra] of [
+    ['valid directory', { directory: other, worktree: fallback }, {}],
+    ['valid event cwd', { directory: fallback }, { cwd: other }],
+  ]) {
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    Object.assign(ctx, ctxProps);
+    const dispose = await plugin.setup(ctx);
+    const sid = `v2v_${name.replace(/ /g, '_')}`;
+    assertUsesCwd(await runReceiptSequence(tracker, sid, join(other, 'main.go'), v2Caller(hooks, sid, extra)), other, `V2 ${name}`);
+    await dispose();
+  }
+});
+
+// F2: process.cwd() runs only when every cwd candidate is undefined. A host
+// with a deleted working directory must still record receipts from a valid cwd.
+// The stub throws on every call and counts every call, so any process.cwd use
+// during the probe, direct or indirect, fails the zero-call assertions.
+function stubThrowingCwd(t) {
+  const original = process.cwd;
+  const calls = { total: 0 };
+  process.cwd = function stubCwd() {
+    calls.total++;
+    throw new Error('ENOENT: uv_cwd');
+  };
+  t.after(() => {
+    process.cwd = original;
+  });
+  const restore = () => {
+    process.cwd = original;
+  };
+  restore.calls = calls;
+  return restore;
+}
+
+// The stub must see process.cwd calls, or a zero count proves nothing.
+test('F2: the process.cwd stub counts process.cwd calls when every candidate is undefined', async (t) => {
+  quietConsole(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker });
+  const restore = stubThrowingCwd(t);
+  try {
+    await v1Caller(plugin, 'f2probe', {})('e1', 'edit', { file_path: '/repo/x.py', new_string: 'x()' });
+  } finally {
+    restore();
+  }
+  assert.ok(restore.calls.total > 0, 'process.cwd call counted');
+});
+
+// F1: candidates are read lazily. A lower-priority getter that throws or
+// returns a stale dir must not run once a higher-priority candidate is defined.
+function throwingGetter(obj, key, reads) {
+  Object.defineProperty(obj, key, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      reads[key] = (reads[key] || 0) + 1;
+      throw new Error(`unused ${key} getter read`);
+    },
+  });
+}
+
+test('F1: V1 never reads options.cwd when input.cwd is defined', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  for (const [name, cwd, check] of [
+    ['valid', repo, (obs) => assertUsesCwd(obs, repo, 'V1 lazy valid')],
+    ['malformed', null, (obs) => assertUnknownCwd(obs, join(repo, 'main.go'), 'V1 lazy malformed')],
+  ]) {
+    const reads = {};
+    const options = { receiptTracker: createSessionReceiptTracker() };
+    throwingGetter(options, 'cwd', reads);
+    const plugin = createMegapowersEnforcePlugin(options);
+    const restore = stubThrowingCwd(t);
+    const sid = `v1lazy_${name}`;
+    let obs;
+    try {
+      obs = await runReceiptSequence(options.receiptTracker, sid, join(repo, 'main.go'), v1Caller(plugin, sid, { cwd }));
+    } finally {
+      restore();
+    }
+    check(obs);
+    assert.deepEqual(reads, {}, `V1 ${name}: options.cwd never read`);
+    assert.equal(restore.calls.total, 0, `V1 ${name}: process.cwd never called`);
+  }
+  assert.deepEqual(errors.filter((e) => /session (receipt|baseline) error/.test(e)), []);
+});
+
+test('F1: V2 setup never reads ctx.worktree or ctx.cwd when ctx.directory is defined', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  for (const [name, directory, check] of [
+    ['valid', repo, (obs) => assertUsesCwd(obs, repo, 'V2 lazy valid')],
+    ['malformed', null, (obs) => assertUnknownCwd(obs, join(repo, 'main.go'), 'V2 lazy malformed')],
+  ]) {
+    const reads = {};
+    const tracker = createSessionReceiptTracker();
+    const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+    const { ctx, hooks } = mockCtx();
+    ctx.directory = directory;
+    throwingGetter(ctx, 'worktree', reads);
+    throwingGetter(ctx, 'cwd', reads);
+    const restore = stubThrowingCwd(t);
+    const sid = `v2lazy_${name}`;
+    let obs;
+    let dispose;
+    try {
+      dispose = await plugin.setup(ctx);
+      obs = await runReceiptSequence(tracker, sid, join(repo, 'main.go'), v2Caller(hooks, sid, {}));
+    } finally {
+      restore();
+    }
+    await dispose();
+    check(obs);
+    assert.deepEqual(reads, {}, `V2 ${name}: ctx.worktree and ctx.cwd never read`);
+    assert.equal(restore.calls.total, 0, `V2 ${name}: process.cwd never called`);
+  }
+  assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
+});
+
+test('F2: V1 with a valid input.cwd records receipts when process.cwd throws', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforcePlugin({ receiptTracker: tracker });
+  const restore = stubThrowingCwd(t);
+  let obs;
+  try {
+    obs = await runReceiptSequence(tracker, 'f2v1', join(repo, 'main.go'), v1Caller(plugin, 'f2v1', { cwd: repo }));
+  } finally {
+    restore();
+  }
+  assertUsesCwd(obs, repo, 'V1 throwing process.cwd');
+  assert.equal(obs.testFresh, true, 'V1 go test pass recorded');
+  assert.equal(restore.calls.total, 0, 'V1 process.cwd never called');
+  assert.deepEqual(errors.filter((e) => /session (receipt|baseline) error/.test(e)), []);
+});
+
+test('F2: V2 setup with a valid ctx.directory succeeds and records when process.cwd throws', async (t) => {
+  const errors = quietConsole(t);
+  const repo = newGatedRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const plugin = createMegapowersEnforceV2Plugin({}, { receiptTracker: tracker });
+  const { ctx, hooks } = mockCtx();
+  ctx.directory = repo;
+  const restore = stubThrowingCwd(t);
+  let obs;
+  let dispose;
+  try {
+    dispose = await plugin.setup(ctx);
+    obs = await runReceiptSequence(tracker, 'f2v2', join(repo, 'main.go'), v2Caller(hooks, 'f2v2', {}));
+  } finally {
+    restore();
+  }
+  await dispose();
+  assertUsesCwd(obs, repo, 'V2 throwing process.cwd');
+  assert.equal(obs.testFresh, true, 'V2 go test pass recorded');
+  assert.equal(restore.calls.total, 0, 'V2 process.cwd never called');
+  assert.deepEqual(errors.filter((e) => /receipt/.test(e)), []);
+});

@@ -88,8 +88,13 @@ function mergePaths(existing, add) {
   return [...new Set([...existing, ...add])].sort();
 }
 
+// A cwd that is not a string is unknown: never guess another checkout.
+function knownCwd(cwd) {
+  return typeof cwd === 'string' ? cwd : '';
+}
+
 function displayPath(p, cwd) {
-  if (cwd && isAbsolute(p)) {
+  if (typeof cwd === 'string' && cwd && isAbsolute(p)) {
     const rel = relative(cwd, p);
     if (!rel.startsWith('..')) return rel.split('\\').join('/');
   }
@@ -468,15 +473,16 @@ export function createSessionReceiptTracker({ clock = () => new Date(), maxSessi
       if (typeof sessionID !== 'string' || !sessionID.trim()) return undefined;
       const existing = receipts.get(sessionID);
       if (existing) return cloneReceipt(existing);
-      const r = newReceipt(sessionID, cwd);
+      const r = newReceipt(sessionID, knownCwd(cwd));
       if (!r.baselineCaptured) return undefined;
       r.updatedAt = rfc3339(clock());
       receipts.set(sessionID, r);
       while (receipts.size > maxSessions) receipts.delete(receipts.keys().next().value);
       return cloneReceipt(r);
     },
-    record({ sessionID, cwd, tool, args, response } = {}) {
+    record({ sessionID, cwd: rawCwd, tool, args, response } = {}) {
       if (typeof sessionID !== 'string' || !sessionID.trim()) return undefined;
+      const cwd = knownCwd(rawCwd);
       const name = String(tool || '').toLowerCase();
       let edited = [];
       let gateCmd = '';

@@ -546,7 +546,34 @@ function createCallArgsStore(capacity = MAX_CACHE_ENTRIES) {
 }
 
 function defaultCwd() {
-  return typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '';
+  try {
+    return typeof process !== 'undefined' && typeof process.cwd === 'function' ? process.cwd() : '';
+  } catch {
+    // A deleted working directory makes process.cwd() throw: cwd unknown.
+    return '';
+  }
+}
+
+/**
+ * Receipt cwd from candidate getters in priority order. Each candidate is a
+ * function, called only when every earlier one returned undefined, so an
+ * unused lower-priority property getter never runs. An undefined candidate
+ * (property omitted or set to undefined) falls through to the next one. The
+ * first defined candidate decides: a non-empty string is used as is; any other
+ * value ('', null, 0, false, an object) makes the cwd unknown (''), so a
+ * receipt never takes its baseline or blueprint gates from another checkout.
+ * `fallback`, when given, is a function called only when every candidate is
+ * undefined, so process.cwd() never runs while a defined candidate decides.
+ */
+function pickReceiptCwd(candidates, fallback) {
+  for (const read of candidates) {
+    const c = read();
+    if (c === undefined) continue;
+    return typeof c === 'string' && c ? c : '';
+  }
+  if (typeof fallback !== 'function') return '';
+  const c = fallback();
+  return typeof c === 'string' && c ? c : '';
 }
 
 /**
@@ -562,7 +589,7 @@ export function createMegapowersEnforcePlugin(options = {}) {
       const args = output?.args || {};
       callArgs.put(input?.callID, args);
       try {
-        receipts.ensureBaseline?.(input?.sessionID, input?.cwd || options?.cwd || defaultCwd());
+        receipts.ensureBaseline?.(input?.sessionID, pickReceiptCwd([() => input?.cwd, () => options?.cwd], defaultCwd));
       } catch (err) {
         console.error(`${PLUGIN_ID}: session baseline error: ${err?.message || err}`);
       }
@@ -587,7 +614,7 @@ export function createMegapowersEnforcePlugin(options = {}) {
       try {
         receipts.record({
           sessionID: input?.sessionID,
-          cwd: input?.cwd || options?.cwd || defaultCwd(),
+          cwd: pickReceiptCwd([() => input?.cwd, () => options?.cwd], defaultCwd),
           tool: input?.tool,
           args,
           response: output,
@@ -894,13 +921,13 @@ export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOpt
         ...(typeof internalOptions?.clock === 'function' ? { clock: internalOptions.clock } : {}),
       });
       const callArgs = createCallArgsStore();
-      const cwd = ctx?.directory || ctx?.worktree || ctx?.cwd || defaultCwd();
+      const cwd = pickReceiptCwd([() => ctx?.directory, () => ctx?.worktree, () => ctx?.cwd], defaultCwd);
       const recordReceipt = (event) => {
         if (!event || typeof event !== 'object') return;
         const args = callArgs.take(event.id);
         receipts.record({
           sessionID: event.sessionID,
-          cwd: event.cwd || cwd,
+          cwd: pickReceiptCwd([() => event.cwd, () => cwd]),
           tool: event.tool,
           args: event.input && typeof event.input === 'object' ? event.input : args,
           response: event.output ?? event.result ?? event.response,
@@ -1035,7 +1062,7 @@ export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOpt
             }
             try {
               if (event && typeof event.id === 'string') callArgs.put(event.id, event.input);
-              receipts.ensureBaseline?.(event?.sessionID, event?.cwd || cwd);
+              receipts.ensureBaseline?.(event?.sessionID, pickReceiptCwd([() => event?.cwd, () => cwd]));
             } catch (err) {
               console.error(`${PLUGIN_ID}: execute.before receipt args error: ${err?.message || err}`);
             }
