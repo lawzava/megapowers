@@ -89,6 +89,28 @@ stdout) or JSON encoding fails, and 2 on option errors. Source health
 currently tracks OpenCode exports only: a missing Claude or Codex transcript
 root is not counted as skipped or partial.
 
+The JSON scorecard includes `opencode_cohorts`: sessions, loads and sessions
+with loads per provider and agent role. `direct_skill_loads` excludes inferred
+file reads. A nonzero or explicitly null `metadata.exit` excludes that read.
+A session that switches pairs appears
+once under each pair. The numerator counts all skill names, not just this
+pack. Compare the same workspace, role, time window and task mix. Do not sum
+cohort session counts. `--sanitize` pseudonymizes known labels with hashes,
+which do not conceal guessable names. Missing labels appear as `unknown`.
+
+Both miners keep tool-only windows even when the user turn predates `--since`.
+Claude-format records include native `Skill` calls and adapter `skill` and
+`mcp__opencode__skill` calls. Those records count invocations. OpenCode
+exports exclude explicit errors and unfinished calls; old exports without a
+status still count. `skill_count_basis` records that distinction. OpenCode
+`skill_call_errors` counts explicit skill-tool errors, not failed shell or
+file reads. A Claude-format record need not mean native Claude Code.
+An adapter can leave records in both sources. Inspect deduplication and
+partial-source counts before comparing totals. Claude adapter calls count
+the skill tool, not adapter shell and read tools. Bare IDs stay separate
+from namespaced IDs and fold into `other` under `--sanitize`. Use does not
+prove benefit.
+
 `go run` reports any non-zero program exit as shell status 1, so the
 `go run` examples cannot tell exit 1 from exit 2 for either tool. Scripts that
 branch on these binary exit statuses should build the tool and invoke the

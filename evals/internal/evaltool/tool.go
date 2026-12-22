@@ -170,8 +170,22 @@ func checkPortability(root string, stdout, stderr io.Writer) int {
 }
 
 func writeCoverageInventory(w io.Writer, root string) error {
+	var catalog struct {
+		Skills []struct{ Name, Status string }
+	}
+	data, err := os.ReadFile(filepath.Join(root, "plugins/megapowers/skills/catalog.json"))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		return err
+	}
+	status := map[string]string{}
+	for _, s := range catalog.Skills {
+		status[s.Name] = s.Status
+	}
 	var skills []string
-	err := filepath.WalkDir(filepath.Join(root, "plugins"), func(path string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(filepath.Join(root, "plugins"), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -214,14 +228,18 @@ func writeCoverageInventory(w io.Writer, root string) error {
 	fmt.Fprintf(w, "\n%d shipped skills\n\n", len(unique))
 	fmt.Fprintln(w, "Per-skill deterministic contract regressions live in scripts/contracts.")
 	fmt.Fprintln(w, "They validate executable contracts and are not behavioral skill evidence.")
-	fmt.Fprintln(w, "\n| skill | behavioral studies | behavioral evidence |")
-	fmt.Fprintln(w, "|---|---:|---|")
+	fmt.Fprintln(w, "Study declarations are not results. Check evals/RESULTS.md for measured outcomes.")
+	fmt.Fprintln(w, "\n| skill | maturity | behavioral studies | behavioral evidence |")
+	fmt.Fprintln(w, "|---|---|---:|---|")
 	for _, skill := range unique {
+		if status[skill] == "" || (counts[skill] == 0 && status[skill] != "experimental") {
+			return fmt.Errorf("%s: declare behavioral study coverage or mark experimental", skill)
+		}
 		evidence := "none"
 		if counts[skill] > 0 {
 			evidence = "study-declared"
 		}
-		fmt.Fprintf(w, "| %s | %d | %s |\n", skill, counts[skill], evidence)
+		fmt.Fprintf(w, "| %s | %s | %d | %s |\n", skill, status[skill], counts[skill], evidence)
 	}
 	return nil
 }

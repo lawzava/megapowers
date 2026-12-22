@@ -176,11 +176,7 @@ func trustedStopReceipt(sessionID string) (sessionReceipt, bool) {
 	if err != nil {
 		return sessionReceipt{}, false
 	}
-	if len(changed) > 0 {
-		r.ModifiedCodeFiles = mergePaths(r.ModifiedCodeFiles, changed)
-		r.UnverifiedCodeFiles = mergePaths(r.UnverifiedCodeFiles, changed)
-		r.VerificationFresh = false
-	}
+	r.markEdited(changed)
 	return r, true
 }
 

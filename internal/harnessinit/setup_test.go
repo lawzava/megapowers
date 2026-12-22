@@ -398,7 +398,7 @@ func TestPartialRetryAndModes(t *testing.T) {
 	for _, mode := range []string{"advisory", "block", "ask"} {
 		run(0, "--harness", "claude,codex", "--mode", mode)
 		got := contents(t, codex)
-		if strings.Count(got, " enforce ") != 3 || strings.Count(contents(t, claude), " enforce ") != 6 || strings.Contains(got, "--ask") || strings.Contains(got, "--block") {
+		if strings.Count(got, " enforce ") != 3 || strings.Count(contents(t, claude), " enforce ") != 7 || strings.Contains(got, "--ask") || strings.Contains(got, "--block") {
 			t.Fatal(got)
 		}
 		if strings.Count(got, "--advisory") != map[string]int{"advisory": 2, "block": 0, "ask": 1}[mode] {

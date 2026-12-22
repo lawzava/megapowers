@@ -11,8 +11,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, fstatSync, lstatSync, openSync, readSync, readlinkSync } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { closeSync, fstatSync, lstatSync, openSync, readSync, readlinkSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 
 import { splitShellSegmentsDetailed } from './shell-guards.mjs';
 import { baseName, nestedShellScript, stripLeadingEnvAndWrappers, tokenizeShell } from './shell-parse.mjs';
@@ -22,9 +22,13 @@ const MAX_FINGERPRINT_BYTES = 16 << 20;
 const MAX_SESSIONS = 512;
 const RECEIPT_EDIT_TOOLS = new Set(['edit', 'write', 'multiedit', 'notebookedit', 'patch', 'apply_patch']);
 const RECEIPT_SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'run_command']);
-const CODE_EXTENSIONS = new Set(['.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rs', '.sh', '.sql']);
+const CODE_EXTENSIONS = new Set([
+  '.go', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.rs', '.sh', '.sql', '.java', '.kt', '.kts',
+  '.css', '.scss', '.html', '.vue', '.svelte', '.cs', '.fs', '.vb', '.rb', '.ex', '.exs', '.groovy', '.scala',
+  '.clj', '.swift', '.mts', '.cts',
+]);
 
-const EXIT_CODE_TEXT_PATTERN = /^(?:exit code|process exited with code|exit status)[:\s]+(-?\d+)\b/im;
+const EXIT_CODE_TEXT_PATTERN = /^(?:exit code|process exited with code|exit status)[:\s]+(-?\d+)\b/gim;
 const FAILURE_MARKER_PATTERN =
   /(^--- FAIL\b|^FAIL\b|\bFAILED\b|\b[1-9]\d*\s+(?:failed|failing|failures?)\b|^panic:|^npm ERR!|^error(?:\[E\d+\])?:|Command failed with exit code)/m;
 
@@ -37,15 +41,22 @@ const RECEIPT_RESULT =
   '`?\\s*(?:[:(\\-,]\\s*|\\s+)(?:(?:[1-9]\\d*\\s+)?passed|passing|exit 0|0 failed|succeeded|ok|build successful)\\b';
 
 export const COMPLETION_CLAIM_PATTERN = /\b(done|complete|completed|ready to merge|ready for review|all set|fixed|resolved|finished)\b/i;
-export const EXPLICIT_GAP_PATTERN = /(not verified|\bunverified\b|\bnot run\b|\bskipped\b|\bblocked\b)/i;
+export const EXPLICIT_GAP_PATTERN = /\bnot verified(?:\.[ \t]+remaining)?(?::?(?:[ \t]*\r?\n)+[ \t]*[-*+][ \t]+|:[ \t]*)([^\r\n]*)/i;
+
+function hasSpecificGap(text) {
+  const plain = text.replace(/\*\*|__|`/g, '');
+  const gap = EXPLICIT_GAP_PATTERN.exec(plain)?.[1].split(CLAUSE_BREAK_PATTERN, 1)[0].trim().replace(/[.!?,;]+$/, '').trim();
+  return Boolean(gap && /\p{L}/u.test(gap)
+    && !/^(?:none|n\/a|na|<[^>]+>|skipped|blocked|not run|(?:\d+ (?:passed|failed|skipped)[,\s]*)+)$/i.test(gap));
+}
 const HEDGE_OR_NEGATE_PATTERN =
   /\b(not|never|didn't|hasn't|haven't|won't|wouldn't|might|may|maybe|probably|hopefully|should|could|would|if|whether|without|unless)\b/i;
 const RAN_RECEIPT_PATTERN = new RegExp(
-  `(?:^|\\b(?:and|then)\\s+)(?:(?:i|we)\\s+)?(?:ran|executed|verified\\s+with)\\s+\`?${RECEIPT_RUNNER}${RECEIPT_ARGS}${RECEIPT_RESULT}`,
+  `(?:^|\\b(?:and|then)\\s+)(?:(?:i|we)\\s+)?(?:ran|executed|verified\\s+with)\\s+\`?(${RECEIPT_RUNNER}${RECEIPT_ARGS})${RECEIPT_RESULT}`,
   'i',
 );
-const DIRECT_RECEIPT_PATTERN = new RegExp(`^\`?${RECEIPT_RUNNER}${RECEIPT_ARGS}${RECEIPT_RESULT}`, 'i');
-const CLAUSE_BREAK_PATTERN = /[\n;]+|\.(?:\s+|$)/;
+const DIRECT_RECEIPT_PATTERN = new RegExp(`^\`?(${RECEIPT_RUNNER}${RECEIPT_ARGS})${RECEIPT_RESULT}`, 'i');
+const CLAUSE_BREAK_PATTERN = /[\n;]+|(?<![./])\.(?:\s+|$)/;
 
 // Command prefixes compared token by token after leading env assignments and
 // wrappers are removed. The first token is compared by base name.
@@ -93,12 +104,24 @@ function knownCwd(cwd) {
   return typeof cwd === 'string' ? cwd : '';
 }
 
-function displayPath(p, cwd) {
-  if (typeof cwd === 'string' && cwd && isAbsolute(p)) {
-    const rel = relative(cwd, p);
-    if (!rel.startsWith('..')) return rel.split('\\').join('/');
+function physicalPath(path) {
+  // Edits can name new files under a symlinked workspace. Resolve the
+  // nearest existing parent even when the file does not exist yet.
+  const tail = [];
+  while (true) {
+    try {
+      return join(realpathSync(path), ...tail.reverse());
+    } catch {
+      if (dirname(path) === path) return join(path, ...tail.reverse());
+      tail.push(basename(path));
+      path = dirname(path);
+    }
   }
-  return p.split('\\').join('/');
+}
+
+function displayPath(p, cwd, root) {
+  if (!root || (!cwd && !isAbsolute(p))) return posix.normalize(p.split('\\').join('/'));
+  return relative(root, physicalPath(resolve(cwd, p))).split('\\').join('/') || '.';
 }
 
 function patchHeaderPaths(text) {
@@ -149,50 +172,50 @@ function numericCode(v) {
   return undefined;
 }
 
-function textSucceeded(text) {
-  const m = EXIT_CODE_TEXT_PATTERN.exec(text);
-  if (m) return m[1] === '0';
-  return text.trim() !== '' && !FAILURE_MARKER_PATTERN.test(text);
+function textSucceeded(text, explicit = false) {
+  if (FAILURE_MARKER_PATTERN.test(text) || /^(?:fail|failed)\b|\bnot passed\b/im.test(text)) return false;
+  if (/^\s*(?:command |process )?(?:interrupted|cancelled|canceled|timed out|aborted)[.!]?\s*$/im.test(text)) return false;
+  for (const match of text.matchAll(EXIT_CODE_TEXT_PATTERN)) {
+    if (match[1] !== '0') return false;
+    explicit = true;
+  }
+  if (!explicit && /\b(interrupted|cancelled|canceled|timed out|aborted)\b/i.test(text)) return false;
+  return explicit || (!/\b0 passed\b/i.test(text) && /(?:^\s*ok\b|\b(?:all good|passed|passing|succeeded|build successful|0 failed)\b)/im.test(text));
 }
 
 /**
  * Reports whether a shell tool result proves a zero exit. An explicit numeric
- * exit code decides (including OpenCode `metadata.exit`). Without one, the
- * result must carry non-empty output with no error, interruption, or failure
- * marker.
+ * exit code (including OpenCode `metadata.exit`) must agree with the other
+ * status fields. Without one, require a positive result in the output.
  */
 export function bashSucceeded(resp) {
   if (typeof resp === 'string') return textSucceeded(resp);
   if (!resp || typeof resp !== 'object' || Array.isArray(resp)) return false;
-  for (const k of ['is_error', 'isError', 'interrupted', 'timed_out', 'timedOut']) {
-    if (resp[k] === true) return false;
-  }
-  if (resp.success === false) return false;
-  if (typeof resp.error === 'string' && resp.error.trim()) return false;
-  for (const k of ['exit_code', 'exitCode', 'exit_status', 'returncode', 'returnCode', 'code']) {
-    if (resp[k] !== undefined && resp[k] !== null) return numericCode(resp[k]) === 0;
-  }
-  if (resp.status !== undefined && resp.status !== null) {
-    const code = numericCode(resp.status);
-    if (code !== undefined) return code === 0;
-    if (typeof resp.status === 'number') return false;
-  }
-  const meta = resp.metadata;
-  if (meta && typeof meta === 'object') {
-    for (const k of ['exit', 'exit_code', 'exitCode']) {
-      if (meta[k] !== undefined && meta[k] !== null) return numericCode(meta[k]) === 0;
+  let explicit = false;
+  for (const part of [resp, resp.metadata]) {
+    if (!part || typeof part !== 'object') continue;
+    for (const k of ['is_error', 'isError', 'interrupted', 'timed_out', 'timedOut', 'aborted', 'cancelled', 'canceled']) {
+      if (part[k] === true) return false;
+    }
+    if (part.success === false || part.error || part.signal || part.backgroundTaskId || part.background_task_id || part.is_interrupt) return false;
+    for (const k of ['exit', 'exit_code', 'exitCode', 'exit_status', 'returncode', 'returnCode', 'code', 'status']) {
+      if (part[k] === undefined) continue;
+      if (k === 'status' && /^(completed|success|ok)$/i.test(part[k])) continue;
+      if (numericCode(part[k]) !== 0) return false;
+      explicit = true;
     }
   }
   let text = '';
   for (const k of ['stdout', 'stderr', 'output', 'aggregated_output', 'formatted_output', 'content']) {
     if (typeof resp[k] === 'string') text += `${resp[k]}\n`;
   }
-  return textSucceeded(text);
+  return textSucceeded(text, explicit);
 }
 
 function readSmallFile(path) {
   const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info || !info.isFile()) return undefined;
+  if (!info || info.isSymbolicLink()) return undefined;
+  if (!info.isFile() || info.size > MAX_RECEIPT_BYTES) return null;
   const fd = openSync(path, 'r');
   try {
     const size = Math.min(fstatSync(fd).size, MAX_RECEIPT_BYTES);
@@ -204,17 +227,24 @@ function readSmallFile(path) {
   }
 }
 
+function readBlueprint(cwd) {
+  if (typeof cwd !== 'string' || !cwd.trim()) return {};
+  let data;
+  try {
+    data = readSmallFile(join(cwd, 'blueprint.json'));
+    if (data === null) return { verification_scopes: null };
+    return data === undefined ? {} : JSON.parse(data) ?? {};
+  } catch {
+    return /"verification_scopes"\s*:/.test(data) ? { verification_scopes: null } : {};
+  }
+}
+
 /** Each blueprint.json gate as a normalized space-joined command. */
 export function blueprintGates(cwd) {
-  if (typeof cwd !== 'string' || !cwd.trim()) return [];
-  let doc;
-  try {
-    const data = readSmallFile(join(cwd, 'blueprint.json'));
-    if (data === undefined) return [];
-    doc = JSON.parse(data);
-  } catch {
-    return [];
-  }
+  return gateCommands(readBlueprint(gitRoot(cwd) || cwd));
+}
+
+function gateCommands(doc) {
   const gates = [];
   const raw = doc && typeof doc.gates === 'object' && doc.gates !== null ? Object.values(doc.gates) : [];
   for (const g of raw) {
@@ -224,6 +254,92 @@ export function blueprintGates(cwd) {
     if (tokens.length > 0) gates.push(tokens.join(' '));
   }
   return gates.sort();
+}
+
+function simpleCommand(value) {
+  const words = typeof value === 'string' ? value.trim().split(/[ \t]+/) : value;
+  if (!Array.isArray(words) || !words.length || !words.every((word) =>
+    typeof word === 'string' && /^[\w./:@%+=,-]+$/.test(word))) return '';
+  const tool = baseName(words[0]);
+  if (words[0].includes('=') || ['eval', 'env', 'sudo', 'command', 'exec', 'timeout', 'nice', 'nohup', 'time', 'xargs', 'pwsh', 'powershell', 'cmd'].includes(tool)) return '';
+  if (['bash', 'sh', 'dash', 'zsh', 'ksh', 'ash', 'csh', 'tcsh', 'fish'].includes(tool)
+    && (!words[1] || /^[+-]/.test(words[1]))) return '';
+  return words.join(' ');
+}
+
+function validDirectory(path) {
+  return typeof path === 'string' && path.trim() === path && !/[\\:*?[\]{}\x00-\x1f]/.test(path)
+    && path.split('/').every((part) => part && part !== '.' && part !== '..');
+}
+
+// undefined means defaults; an empty list means no file can be verified.
+function scopedGates(doc, missing) {
+  if (!Object.hasOwn(doc, 'verification_scopes')) return undefined;
+  const scopes = doc.verification_scopes;
+  if (!scopes || typeof scopes !== 'object' || Array.isArray(scopes)
+    || !doc.gates || typeof doc.gates !== 'object' || Array.isArray(doc.gates)) return [];
+  const gates = [];
+  for (const [name, dirs] of Object.entries(scopes)) {
+    const command = simpleCommand(doc.gates[name]);
+    if (!name.trim() || !Object.hasOwn(doc.gates, name) || !command || !Array.isArray(dirs) || !dirs.length
+      || !dirs.every((dir) => dir === '.' || validDirectory(dir))) {
+      missing.add(`invalid verification_scopes gate: ${name}`);
+      return [];
+    }
+    gates.push({ name, dirs, command });
+  }
+  return gates;
+}
+
+function matchesScope(file, gate) {
+  return !isAbsolute(file) && !file.startsWith('../')
+    && gate.dirs.some((dir) => dir === '.' || file.startsWith(`${dir}/`));
+}
+
+function goPackages(tokens, plainSuite = false) {
+  // A flag value or test binary argument that looks like a path is not a package.
+  const paths = [];
+  for (let i = 2; i < tokens.length; i++) {
+    const arg = tokens[i];
+    if (arg === '-args' || arg === '--' || arg === '2>&1') return plainSuite ? null : paths;
+    if (plainSuite && arg.startsWith('-') && !/^-run(?:=|$)/.test(arg)) return null;
+    if (['-run', '-timeout', '-count', '-tags'].includes(arg)) {
+      if (++i === tokens.length) return null;
+      continue;
+    }
+    if (/^-[\w.]+=/.test(arg) || ['-race', '-v', '-short', '-cover', '-json', '-failfast'].includes(arg)) continue;
+    if (arg.startsWith('-')) return null;
+    paths.push(arg);
+  }
+  return paths;
+}
+
+function isLocalTest({ tokens, dir, literal }) {
+  if (!literal || dir === null || tokens[0] !== 'go' || tokens[1] !== 'test') return false;
+  const paths = goPackages(tokens, true);
+  return Boolean(paths && paths.every((path) => path === '.' || path === './...'
+    || (path.startsWith('./') && validDirectory(path.slice(2).replace(/\/\.\.\.$/, '')))));
+}
+
+function coversFile(tokens, file, dir = '.') {
+  if (dir === null) return false;
+  if (baseName(tokens[0]) !== 'go' || !['test', 'vet'].includes(tokens[1])) return true;
+  if (file.startsWith('../')) return false;
+  if (dir !== '.') {
+    if (!file.startsWith(`${dir}/`)) return false;
+    file = file.slice(dir.length + 1);
+  }
+  const paths = goPackages(tokens);
+  if (!paths) return false;
+  if (!paths.length) return posix.dirname(file) === '.';
+  return paths.some((path) => {
+    if (path === './...') return true;
+    if (path === '.') return posix.dirname(file) === '.';
+    if (!path.startsWith('./')) return false;
+    const recursive = path.endsWith('/...');
+    const dir = path.slice(2, recursive ? -4 : undefined);
+    return validDirectory(dir) && (recursive ? file.startsWith(`${dir}/`) : posix.dirname(file) === dir);
+  });
 }
 
 function applyShellSet(opts, args) {
@@ -256,15 +372,26 @@ function isVerificationCommand(tokens, gates) {
   return gates.some((g) => joined === g || joined.startsWith(`${g} `));
 }
 
+function segmentOptions(opts, seg, args) {
+  if (seg.subshell || seg.background) return opts;
+  const next = applyShellSet(opts, args);
+  if (seg.orRHS || seg.andRHS || seg.pipeline) {
+    // A possibly skipped set cannot prove an option is on, but it might turn one off.
+    next.errexit = next.errexit && opts.errexit;
+    next.pipefail = next.pipefail && opts.pipefail;
+  }
+  return next;
+}
+
 function statusPropagates(rest, opts, inAndList) {
   let cur = { ...opts };
   let andList = inAndList;
   for (let k = 0; k < rest.length; k += 1) {
     const seg = rest[k];
     if (seg.background) return false;
-    if (k > 0 && !seg.subshell) {
+    if (k > 0) {
       const tokens = stripLeadingEnvAndWrappers(tokenizeShell(seg.text));
-      if (tokens.length > 0 && tokens[0] === 'set') cur = applyShellSet(cur, tokens.slice(1));
+      if (tokens.length > 0 && tokens[0] === 'set') cur = segmentOptions(cur, seg, tokens.slice(1));
     }
     switch (seg.sep) {
       case '':
@@ -278,7 +405,7 @@ function statusPropagates(rest, opts, inAndList) {
         break;
       case ';':
       case '\n':
-        if (!cur.errexit || andList) return false;
+        if (!cur.errexit || andList || seg.noErrexit) return false;
         return true;
       default:
         return false;
@@ -294,29 +421,50 @@ function statusPropagates(rest, opts, inAndList) {
  * active set -e outside an && list.
  */
 export function runsVerification(command, gates = [], depth = 0) {
-  if (depth > 4 || typeof command !== 'string') return false;
+  return verificationCommands(command, gates, '.', '', depth).length > 0;
+}
+
+function verificationCommands(command, gates, dir, root, depth = 0) {
+  if (depth > 4 || typeof command !== 'string') return [];
   const segs = splitShellSegmentsDetailed(command);
   let opts = { errexit: false, pipefail: false };
+  let chain = opts;
+  const checks = [];
   for (let i = 0; i < segs.length; i += 1) {
     const seg = segs[i];
+    if (i === 0 || !['&&', '|', '|&'].includes(segs[i - 1].sep)) chain = opts;
     const tokens = stripLeadingEnvAndWrappers(tokenizeShell(seg.text));
     if (tokens.length === 0) continue;
     if (tokens[0] === 'set') {
-      if (!seg.subshell) opts = applyShellSet(opts, tokens.slice(1));
+      opts = segmentOptions(opts, seg, tokens.slice(1));
+      // Only a later stage in this && chain can rely on a guarded set.
+      chain = segmentOptions(chain, { ...seg, andRHS: false }, tokens.slice(1));
       continue;
     }
-    const prevSep = i > 0 ? segs[i - 1].sep : '';
     // A gate inside a ( ... ) subshell is not credited: the subshell can
     // reset errexit and mask the gate's failure.
-    if (seg.background || seg.subshell || prevSep === '||') continue;
-    let isGate = isVerificationCommand(tokens, gates);
-    if (!isGate) {
-      const inner = nestedShellScript(tokens);
-      if (inner !== null) isGate = runsVerification(inner, gates, depth + 1);
+    if (seg.background || seg.subshell) continue;
+    if (seg.orRHS) {
+      if (['cd', 'pushd', 'popd'].includes(tokens[0])) dir = null;
+      continue;
     }
-    if (isGate && statusPropagates(segs.slice(i), opts, prevSep === '&&')) return true;
+    if (['cd', 'pushd', 'popd'].includes(tokens[0])) {
+      const literal = tokens[0] === 'cd' && tokens.length === 2 && tokens[1] !== '-' && /^[\w./-]+$/.test(tokens[1]);
+      dir = literal && dir !== null && seg.sep === '&&'
+        ? displayPath(tokens[1], root && resolve(root, dir), root) : null;
+      if (dir === '..' || dir?.startsWith('../')) dir = null;
+      continue;
+    }
+    if (!statusPropagates(segs.slice(i), chain, seg.andRHS)) continue;
+    if (isVerificationCommand(tokens, gates)) {
+      const literal = depth === 0 && simpleCommand(seg.text) === tokens.join(' ');
+      checks.push({ tokens, dir, literal });
+    } else {
+      const inner = nestedShellScript(tokens);
+      if (inner !== null) checks.push(...verificationCommands(inner, gates, dir, root, depth + 1));
+    }
   }
-  return false;
+  return checks;
 }
 
 function fileFingerprint(fullPath) {
@@ -382,19 +530,21 @@ function gitStatusCodePaths(cwd) {
   return files;
 }
 
-function dirtyCodeFingerprints(cwd) {
-  const files = gitStatusCodePaths(cwd);
-  if (files === null) return null;
-  let root;
+function gitRoot(cwd) {
+  if (!knownCwd(cwd)) return null;
   try {
-    root = execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
+    return execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
   } catch {
     return null;
   }
-  if (!root) return null;
+}
+
+function dirtyCodeFingerprints(root) {
+  const files = gitStatusCodePaths(root);
+  if (files === null) return null;
   const fp = {};
   for (const f of files) {
     fp[f] = fileFingerprint(join(root, f));
@@ -433,6 +583,9 @@ function emptyReceipt(sessionID) {
     observedDirtyFiles: {},
     modifiedCodeFiles: [],
     unverifiedCodeFiles: [],
+    failures: new Map(),
+    missingGates: [],
+    passedByFile: new Map(),
     verificationFresh: false,
     lastGateCmd: '',
     lastGateAt: '',
@@ -442,10 +595,12 @@ function emptyReceipt(sessionID) {
 
 function newReceipt(sessionID, cwd) {
   const r = emptyReceipt(sessionID);
-  const fp = dirtyCodeFingerprints(cwd);
+  const root = gitRoot(cwd);
+  if (!root) return r;
+  const fp = dirtyCodeFingerprints(root);
   if (fp !== null) {
     r.baselineCaptured = true;
-    r.baselineCwd = cwd;
+    r.baselineCwd = root;
     r.baselineDirtyFiles = { ...fp };
     r.observedDirtyFiles = { ...fp };
   }
@@ -453,13 +608,73 @@ function newReceipt(sessionID, cwd) {
 }
 
 function cloneReceipt(r) {
+  const { passedByFile, failures, ...snapshot } = r;
   return {
-    ...r,
+    ...snapshot,
+    failedCommands: [...failures.keys()].sort(),
+    missingGates: [...r.missingGates],
     baselineDirtyFiles: { ...(r.baselineDirtyFiles || {}) },
     observedDirtyFiles: { ...(r.observedDirtyFiles || {}) },
     modifiedCodeFiles: [...r.modifiedCodeFiles],
     unverifiedCodeFiles: [...r.unverifiedCodeFiles],
   };
+}
+
+function commandKey(command, dir) {
+  return dir === '.' ? command : `cd ${dir} && ${command}`;
+}
+
+function updateEvidence(r, doc, edited, cmd, response, now, dir = '.') {
+  const missing = new Set();
+  const scopes = scopedGates(doc, missing);
+  const command = simpleCommand(cmd) || (scopes ? '' : cmd.trim());
+  const key = commandKey(command, dir);
+  const checks = scopes || !command ? [] : verificationCommands(cmd, gateCommands(doc), dir, r.baselineCwd);
+  const recognized = scopes ? scopes.some((gate) => gate.command === key) : checks.length > 0;
+  for (const [failed, info] of r.failures) {
+    if ((info.strict && !scopes?.some((gate) => gate.command === failed))
+      || (!info.strict && scopes?.length)) r.failures.delete(failed);
+  }
+  for (const file of edited) r.passedByFile.set(file, new Set());
+  if (recognized && !bashSucceeded(response)) {
+    // A compound failure may come from a different step than the test.
+    const localTest = checks.length === 1 && isLocalTest(checks[0])
+      && key === commandKey(checks[0].tokens.join(' '), checks[0].dir);
+    r.failures.set(key, { strict: Boolean(scopes), localTest });
+    for (const passed of r.passedByFile.values()) passed.delete(key);
+  } else if (recognized && !edited.length) {
+    r.failures.delete(key);
+    for (const check of checks) {
+      if (!check.literal || check.dir === null) continue;
+      const passed = commandKey(check.tokens.join(' '), check.dir);
+      r.failures.delete(passed);
+      if (passed === 'go test ./...') {
+        for (const [failed, info] of r.failures) {
+          if (info.localTest) r.failures.delete(failed);
+        }
+      }
+    }
+    r.lastGateCmd = cmd.trim();
+    r.lastGateAt = now;
+    for (const [file, passed] of r.passedByFile) {
+      if (scopes) {
+        if (scopes.some((gate) => gate.command === key && matchesScope(file, gate))) passed.add(key);
+      } else if (checks.some((check) => coversFile(check.tokens, file, check.dir))) {
+        passed.add(key);
+      }
+    }
+  }
+  r.unverifiedCodeFiles = r.modifiedCodeFiles.filter((file) => {
+    const passed = r.passedByFile.get(file);
+    if (!scopes) return !passed.size;
+    const required = scopes.filter((gate) => matchesScope(file, gate));
+    if (!required.length) missing.add(`verification_scopes mapping for ${file}`);
+    const pending = required.filter((gate) => !passed.has(gate.command));
+    for (const gate of pending) missing.add(`${gate.name} (${gate.command})`);
+    return !required.length || pending.length > 0;
+  });
+  r.missingGates = [...missing];
+  r.verificationFresh = Boolean(r.lastGateCmd) && !r.unverifiedCodeFiles.length && !r.failures.size;
 }
 
 /**
@@ -484,37 +699,31 @@ export function createSessionReceiptTracker({ clock = () => new Date(), maxSessi
       if (typeof sessionID !== 'string' || !sessionID.trim()) return undefined;
       const cwd = knownCwd(rawCwd);
       const name = String(tool || '').toLowerCase();
+      const existing = receipts.get(sessionID);
+      // Only ensureBaseline can observe the pre-execution repo state.
+      const r = existing || emptyReceipt(sessionID);
+      const root = r.baselineCwd || gitRoot(cwd) || cwd;
       let edited = [];
-      let gateCmd = '';
+      let cmd = '';
+      let dir = '.';
       if (RECEIPT_EDIT_TOOLS.has(name)) {
-        edited = editedPaths(args).filter(isCodeFile).map((p) => displayPath(p, cwd));
+        edited = editedPaths(args).filter(isCodeFile).map((p) => displayPath(p, cwd, root))
+          .filter((p) => !root || (!isAbsolute(p) && !p.startsWith('../')));
       } else if (RECEIPT_SHELL_TOOLS.has(name)) {
-        const cmd = firstString(args, 'command', 'cmd', 'CommandLine');
-        if (cmd.trim() && bashSucceeded(response) && runsVerification(cmd, blueprintGates(cwd))) {
-          gateCmd = cmd.trim();
+        const workdir = firstString(args, 'workdir', 'cwd');
+        dir = displayPath(workdir || '.', cwd, root);
+        if (dir !== '..' && !dir.startsWith('../') && !isAbsolute(dir) && (cwd || !r.baselineCwd)) {
+          cmd = firstString(args, 'command', 'cmd', 'CommandLine');
         }
       }
       const now = rfc3339(clock());
-      const existing = receipts.get(sessionID);
-      // Post-tool repo state is not a pre-execution baseline: only
-      // ensureBaseline may capture one.
-      const r = existing || emptyReceipt(sessionID);
       receipts.delete(sessionID); // keep insertion order as recency
       if (existing) {
         const observed = observeDirty(r, cwd);
         if (observed.length > 0) edited = mergePaths(edited, observed);
       }
-      if (edited.length > 0) {
-        r.modifiedCodeFiles = mergePaths(r.modifiedCodeFiles, edited);
-        r.unverifiedCodeFiles = mergePaths(r.unverifiedCodeFiles, edited);
-        r.verificationFresh = false;
-      }
-      if (gateCmd && edited.length === 0) {
-        r.verificationFresh = true;
-        r.unverifiedCodeFiles = [];
-        r.lastGateCmd = gateCmd;
-        r.lastGateAt = now;
-      }
+      r.modifiedCodeFiles = mergePaths(r.modifiedCodeFiles, edited);
+      updateEvidence(r, readBlueprint(root), edited, cmd, response, now, dir);
       r.updatedAt = now;
       receipts.set(sessionID, r);
       while (receipts.size > maxSessions) receipts.delete(receipts.keys().next().value);
@@ -522,6 +731,7 @@ export function createSessionReceiptTracker({ clock = () => new Date(), maxSessi
     },
     get(sessionID) {
       const r = receipts.get(sessionID);
+      if (r?.baselineCwd) updateEvidence(r, readBlueprint(r.baselineCwd), [], '');
       return r ? cloneReceipt(r) : undefined;
     },
     delete(sessionID) {
@@ -545,6 +755,8 @@ function normalizeReceipt(raw) {
     observedDirtyFiles: dict(raw.observedDirtyFiles ?? raw.observed_dirty_files),
     modifiedCodeFiles: list(raw.modifiedCodeFiles ?? raw.modified_code_files),
     unverifiedCodeFiles: list(raw.unverifiedCodeFiles ?? raw.unverified_code_files),
+    failedCommands: list(raw.failedCommands ?? raw.failed_commands),
+    missingGates: list(raw.missingGates ?? raw.missing_gates),
     verificationFresh: (raw.verificationFresh ?? raw.verification_fresh) === true,
   };
 }
@@ -555,12 +767,18 @@ export function dirtyCodeFiles(cwd) {
 }
 
 /** Fallback prose check: a concrete passing runner receipt or an explicit gap. */
-export function hasVerificationResultOrGap(text) {
-  if (EXPLICIT_GAP_PATTERN.test(text)) return true;
+export function hasVerificationResultOrGap(text, files = [], dir = '.') {
+  if (hasSpecificGap(text)) return true;
   for (const rawClause of text.split(CLAUSE_BREAK_PATTERN)) {
     const clause = rawClause.trim();
     if (!clause || clause.includes('?') || HEDGE_OR_NEGATE_PATTERN.test(clause)) continue;
-    if (RAN_RECEIPT_PATTERN.test(clause) || DIRECT_RECEIPT_PATTERN.test(clause)) return true;
+    const match = RAN_RECEIPT_PATTERN.exec(clause) || DIRECT_RECEIPT_PATTERN.exec(clause);
+    if (match) {
+      // RECEIPT_ARGS also permits colons in paths, so the final separator
+      // in "go test ./...: passed" may be in the command capture.
+      const tokens = match[1].replace(/:$/, '').split(/\s+/);
+      if (files.every((file) => coversFile(tokens, file, dir))) return true;
+    }
   }
   return false;
 }
@@ -612,17 +830,23 @@ export function evaluateStop(input = {}, trackerOrReceipt, opts = {}) {
   if (receipt) {
     // The receipt is the source of truth: pre-existing dirty files do not
     // block, and prose claims cannot replace a real gate.
-    if (receipt.modifiedCodeFiles.length === 0 || receipt.verificationFresh) return { ...ALLOW };
-    if (!msg || !COMPLETION_CLAIM_PATTERN.test(msg) || EXPLICIT_GAP_PATTERN.test(msg)) return { ...ALLOW };
+    if (receipt.modifiedCodeFiles.length === 0 || (receipt.verificationFresh && !receipt.failedCommands.length)) return { ...ALLOW };
+    if (!msg || !COMPLETION_CLAIM_PATTERN.test(msg) || hasSpecificGap(msg)) return { ...ALLOW };
     const files = receipt.unverifiedCodeFiles.length > 0 ? receipt.unverifiedCodeFiles : receipt.modifiedCodeFiles;
-    return verdict(
-      `This session modified code files (${files.join(', ')}) after its last passing verification command. A claimed result in the final message does not count: run the relevant check (test, lint, build, or blueprint gate) so the hook records it, or state the NOT VERIFIED gap.`,
-      mode,
-    );
+    const details = [`This session modified code files (${files.join(', ')}) after its last passing verification command or lacks a current pass.`];
+    if (receipt.missingGates.length) details.push(`Missing: ${receipt.missingGates.join(', ')}.`);
+    if (receipt.failedCommands.length) details.push(`Failed or inconclusive: ${receipt.failedCommands.join(', ')}.`);
+    details.push('Run the relevant checks so the hook records them, or state NOT VERIFIED: <specific gap>.');
+    return verdict(details.join(' '), mode);
   }
   const dirty = Array.isArray(input.dirtyCodeFiles) ? input.dirtyCodeFiles : dirtyCodeFiles(input.cwd);
   if (dirty.length === 0) return { ...ALLOW };
-  if (!msg || !COMPLETION_CLAIM_PATTERN.test(msg) || hasVerificationResultOrGap(msg)) return { ...ALLOW };
+  if (!msg || !COMPLETION_CLAIM_PATTERN.test(msg) || hasSpecificGap(msg)) return { ...ALLOW };
+  const root = gitRoot(input.cwd) || knownCwd(input.cwd);
+  if (Object.hasOwn(readBlueprint(root), 'verification_scopes')) {
+    return verdict(`Modified code files (${dirty.join(', ')}) require recorded verification_scopes gates or a specific NOT VERIFIED gap.`, mode);
+  }
+  if (hasVerificationResultOrGap(msg, dirty, displayPath('.', input.cwd, root))) return { ...ALLOW };
   return verdict(
     `Modified code files (${dirty.join(', ')}) lack a fresh verification command/result or explicit NOT VERIFIED gap in the final message. Run the relevant check or state what remains unverified.`,
     mode,

@@ -33,6 +33,57 @@ func openCodeCurrentSession() string {
 	)
 }
 
+func TestOpenCodeSkillCompletion(t *testing.T) {
+	root, dir := repoRoot(t), t.TempDir()
+	call := func(status, skill string) map[string]any {
+		return map[string]any{"type": "tool", "name": "skill", "state": map[string]any{"status": status, "input": map[string]any{"skill": skill}}}
+	}
+	shell := func(status string) map[string]any {
+		return map[string]any{"type": "tool", "name": "shell", "state": map[string]any{"status": status, "input": map[string]any{"command": "cat /skills/design-and-plan/SKILL.md"}}}
+	}
+	failed := shell("completed")
+	failed["state"].(map[string]any)["metadata"] = map[string]int{"exit": 1}
+	msg := openCodeMessage("assistant", "", call("error", "design-and-plan"), call("completed", "verify-and-finish"), shell("error"), shell("running"), failed)
+	msg["model"] = map[string]string{"providerID": "claude-agent"}
+	msg["agent"] = "builder"
+	two := openCodeMessage("assistant", "", map[string]any{"type": "tool", "name": "read", "state": map[string]any{"status": "completed", "input": map[string]string{"filePath": "/skills/verify-and-finish/SKILL.md"}}})
+	two["agent"] = "explorer"
+	two["model"] = map[string]string{"providerID": "openai"}
+	data := openCodeCurrentExport(openCodeInfo("ses_tools", "/work/demo", ""), msg, two)
+	if err := os.WriteFile(filepath.Join(dir, "ses_tools.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, code := run(t, root, isolatedMineEnv(t), buildOpenCodeMine(t, root), "scorecard", "--all-workspaces", "--harness", "opencode", "--opencode-export", dir, "--format", "json")
+	var card struct {
+		scorecard
+		BySource map[string]struct {
+			Basis  string `json:"skill_count_basis"`
+			Errors int    `json:"skill_call_errors"`
+		} `json:"by_source"`
+		Cohorts []struct {
+			Provider, Agent string
+			Sessions, Loads int
+			WithLoads       int `json:"sessions_with_loads"`
+			Errors          int `json:"skill_call_errors"`
+			Direct          int `json:"direct_skill_loads"`
+		} `json:"opencode_cohorts"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &card) != nil || len(card.Skills) != 1 || card.Skills[0].Name != "verify-and-finish" || len(card.Cohorts) != 2 || card.Cohorts[0].Provider != "claude-agent" || card.Cohorts[0].Agent != "builder" || card.Cohorts[0].Loads != 1 || card.Cohorts[0].Sessions != 1 || card.Cohorts[0].Errors != 1 || card.Cohorts[1].WithLoads != 1 || card.BySource["opencode"].Basis == "" || card.BySource["opencode"].Errors != 1 {
+		t.Fatal(out)
+	}
+	if card.Cohorts[0].Direct != 1 || card.Cohorts[1].Direct != 0 {
+		t.Fatal("direct tool use must not include inferred file reads")
+	}
+	data = openCodeCurrentExport(openCodeInfo("ses_tools", "/work/demo", ""), msg, two, openCodeMessage("assistant", "", textBlock("text")))
+	if err := os.WriteFile(filepath.Join(dir, "ses_tools.json"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, code = run(t, root, isolatedMineEnv(t), buildOpenCodeMine(t, root), "scorecard", "--all-workspaces", "--harness", "opencode", "--opencode-export", dir, "--format", "json", "--sanitize")
+	if code != 0 || strings.Contains(out, "builder") || strings.Contains(out, "claude-agent") || json.Unmarshal([]byte(out), &card) != nil || len(card.Cohorts) != 3 || !strings.HasPrefix(card.Cohorts[0].Provider, "provider-") || !strings.HasPrefix(card.Cohorts[1].Agent, "agent-") || card.Cohorts[2].Provider != "unknown" {
+		t.Fatal(out)
+	}
+}
+
 // Current exports carry harness-attached skills on user messages and machine
 // notifications as user text; both must stay apart from typed turns and model
 // skill loads.

@@ -79,7 +79,8 @@ func normalizeAntigravityInput(input *hookInput, resolvedMode string) {
 			} else if isDaemon, _ := input.ToolInput["IsDaemon"].(bool); isDaemon {
 				input.ToolResponse = nil
 			} else if !commandTargetsSameRepo(cmdLine, input.CWD, repoKey, 0) {
-				input.ToolResponse = nil
+				// Neither credit nor charge another repository's command.
+				input.ToolName = ""
 			} else if input.AgyStepIdx != nil {
 				if resp := readAntigravityCommandStepResult(input.AgyTranscriptPath, *input.AgyStepIdx); resp != nil {
 					input.ToolResponse = resp
@@ -108,7 +109,7 @@ func normalizeAntigravityInput(input *hookInput, resolvedMode string) {
 }
 
 // commandTargetsSameRepo uses the same shell segment/token parser as
-// runsVerification to track directory changes (cd/pushd, late -C/--directory/
+// verificationRuns to track directory changes (cd/pushd, late -C/--directory/
 // --prefix/--manifest-path flags, and nested sh/bash -c scripts) and denies
 // verification credit whenever any target leaves expectedRepoRoot or cannot be
 // resolved.

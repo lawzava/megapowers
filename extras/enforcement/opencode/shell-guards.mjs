@@ -168,18 +168,29 @@ export function splitShellSegmentsDetailed(input) {
   let substDepth = 0;
   const open = [];
   let closed = []; // closed groups waiting for their operator
+  // A list operator guards the whole pipeline, including grouped stages.
+  const root = { orRHS: false, andRHS: false, pipeline: false };
+  let ctx = root;
   const inSubshell = () => open.some((g) => g.close === ')');
   const flush = (sep) => {
-    if (cur.trim() !== '') segs.push({ text: cur, sep, background: sep === '&', subshell: inSubshell() });
+    const hasCommand = cur.trim() !== '';
+    if (hasCommand) segs.push({ ...ctx, text: cur, sep, background: sep === '&', subshell: inSubshell() });
     cur = '';
-    if (sep === '' || sep === ')') return;
+    if (sep === '' || sep === ')' || (!hasCommand && !closed.length)) return;
+    const pipe = sep === '|' || sep === '|&';
+    if (pipe && hasCommand) segs.at(-1).pipeline = true;
     for (const g of closed) {
-      if (sep === '&') {
-        for (let k = g.start; k < segs.length; k += 1) segs[k].background = true;
+      for (let k = g.start; k < segs.length; k += 1) {
+        if (sep === '&') segs[k].background = true;
+        if (pipe) segs[k].pipeline = true;
+        if (pipe || sep === '&&' || sep === '||') segs[k].noErrexit = true;
       }
       if (segs.length > g.start && segs[segs.length - 1].sep === ')') segs[segs.length - 1].sep = sep;
     }
     closed = [];
+    const parent = open.at(-1)?.ctx ?? root;
+    ctx = pipe ? { ...ctx, pipeline: true }
+      : { ...parent, orRHS: parent.orRHS || sep === '||', andRHS: parent.andRHS || sep === '&&' };
   };
   for (let i = 0; i < s.length; i += 1) {
     const c = s[i];
@@ -209,17 +220,21 @@ export function splitShellSegmentsDetailed(input) {
       cur += c;
     } else if (c === '(' && atStart) {
       flush('');
-      open.push({ start: segs.length, close: ')' });
+      open.push({ start: segs.length, close: ')', ctx });
     } else if (c === '{' && atStart && (i + 1 === s.length || next === ' ' || next === '\t' || next === '\n')) {
       flush('');
-      open.push({ start: segs.length, close: '}' });
+      open.push({ start: segs.length, close: '}', ctx });
     } else if (open.length > 0 && atStart && c === open[open.length - 1].close) {
       const g = open.pop();
-      if (segs.length > g.start && segs[segs.length - 1].sep === '') segs[segs.length - 1].sep = ')';
+      ctx = g.ctx;
+      // The final list terminator belongs to the group syntax.
+      if (segs.length > g.start && ['', ';', '\n'].includes(segs.at(-1).sep)) segs.at(-1).sep = ')';
       closed.push(g);
     } else if (c === ')' && open.length > 0 && open[open.length - 1].close === ')') {
       flush(')');
-      closed.push(open.pop());
+      const g = open.pop();
+      ctx = g.ctx;
+      closed.push(g);
     } else if (c === '(') {
       substDepth += 1;
       cur += c;

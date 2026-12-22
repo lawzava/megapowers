@@ -37,6 +37,10 @@ func TestCoverageInventoryDiscoversSkillsDynamically(t *testing.T) {
 		}
 	}
 	coverage := filepath.Join(root, "evals", "studies", "coverage.tsv")
+	catalog := filepath.Join(root, "plugins", "megapowers", "skills", "catalog.json")
+	if err := os.WriteFile(catalog, []byte(`{"skills":[{"name":"alpha","status":"stable"},{"name":"zeta","status":"experimental"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Dir(coverage), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -51,12 +55,18 @@ func TestCoverageInventoryDiscoversSkillsDynamically(t *testing.T) {
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("inventory missing %q:\n%s", want, out.String())
 	}
-	alpha, zeta := strings.Index(out.String(), "| alpha | 1 | study-declared |"), strings.Index(out.String(), "| zeta | 0 | none |")
+	alpha, zeta := strings.Index(out.String(), "| alpha | stable | 1 | study-declared |"), strings.Index(out.String(), "| zeta | experimental | 0 | none |")
 	if alpha < 0 || zeta < 0 {
 		t.Fatalf("inventory lacks an expected row:\n%s", out.String())
 	}
 	if alpha > zeta {
 		t.Fatalf("skills not sorted:\n%s", out.String())
+	}
+	if err := os.WriteFile(coverage, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCoverageInventory(&out, root); err == nil || !strings.Contains(err.Error(), "alpha") {
+		t.Fatalf("uncovered stable skill accepted: %v", err)
 	}
 }
 

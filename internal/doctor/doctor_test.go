@@ -11,6 +11,31 @@ import (
 	"github.com/lawzava/megapowers/internal/brand"
 )
 
+func TestDoctorReceiptUpgrade(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	dir := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	entry := `[{"matcher":"Bash","hooks":[{"type":"command","command":"/bin/megapowers enforce --mode post-tool-use --ask"}]}]`
+	for _, tc := range []struct {
+		failure string
+		legacy  bool
+	}{
+		{`[]`, true}, {strings.Replace(entry, `"Bash"`, `"Write"`, 1), true}, {entry, false},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"hooks":{"PostToolUse":`+entry+`,"PostToolUseFailure":`+tc.failure+`}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		rep := Inspect(repo, home)
+		FormatText(&out, rep)
+		if rep.LiveVerified || strings.Contains(out.String(), "missing PostToolUseFailure") != tc.legacy || !strings.Contains(out.String(), "runtime") {
+			t.Errorf("legacy=%t: %s", tc.legacy, out.String())
+		}
+	}
+}
+
 func TestDoctorOnlyClaimsConfiguration(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
 	pkg, err := filepath.Abs("../../packages/opencode-megapowers")

@@ -143,6 +143,35 @@ test('F5: host ctx.options control mode, enablement, and wrapper options without
   await assert.rejects(() => badPlugin.setup(mockCtx({ options: { bogusOption: true } }).ctx), /unknown option/);
 });
 
+test('packaged adapter advises at idle after a failed rerun, even in block mode', async (t) => {
+  const directory = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'mp-oc-idle-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  execFileSync('git', ['-C', directory, 'init', '-q']);
+  const { ctx, emit, instructions, prompts } = mockCtx({ directory, options: { mode: 'block', autoRegisterSkills: false } });
+  const plugin = createOpenCodeMegapowersPlugin();
+  t.after(await plugin.setup(ctx));
+  const sessionID = 'idle';
+  const idle = { sessionID, lastAssistantMessage: 'Done.', effect: 'allow' };
+  const call = async (id, tool, input, exit) => {
+    await emit('tool.execute.before', { id, tool, sessionID, input });
+    await emit('tool.execute.after', { id, tool, sessionID, output: { metadata: { exit } } });
+  };
+  await call('edit', 'edit', { filePath: 'a/a.go', new_string: 'package a' }, 0);
+  await call('pass', 'bash', { command: 'go test ./a' }, 0);
+  await emit('session.idle', idle);
+  assert.equal(instructions.length, 0);
+  await call('fail', 'bash', { command: 'go test ./a' }, 1);
+  await call('other', 'bash', { command: 'npm test' }, 0);
+  await emit('session.idle', idle);
+  assert.equal(instructions.length, 1);
+  assert.match(instructions[0].value, /go test \.\/a/);
+  assert.equal(idle.effect, 'allow');
+  assert.equal(prompts.length, 0);
+  await call('recover', 'bash', { command: 'go test ./a' }, 0);
+  await emit('session.idle', idle);
+  assert.equal(instructions.length, 1);
+});
+
 test('F7: standalone plugin integrates enforcement, runaway guard, skill registration, and advisory turn-end check without fabricating Done', async (t) => {
   const repo = mkdtempSync(join(process.env.TMPDIR || tmpdir(), 'mp-oc-repo-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));

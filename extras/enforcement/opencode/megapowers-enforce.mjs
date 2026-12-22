@@ -514,7 +514,7 @@ export function inspectCompletionClaim(message, dirtyCodeFiles = []) {
     return { blocked: false, reason: '' };
   }
   const text = (message || '').trim();
-  if (!text || !COMPLETION_CLAIM_PATTERN.test(text) || hasVerificationResultOrGap(text)) {
+  if (!text || !COMPLETION_CLAIM_PATTERN.test(text) || hasVerificationResultOrGap(text, dirtyCodeFiles)) {
     return { blocked: false, reason: '' };
   }
   return {

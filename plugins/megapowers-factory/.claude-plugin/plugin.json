@@ -1,7 +1,7 @@
 {
   "name": "megapowers-factory",
   "description": "Optional Claude Code companion with commands and a verifier. Executable hooks need a separate local binary to check edits and shell actions.",
-  "version": "0.62.0",
+  "version": "0.63.0",
   "dependencies": [
     "megapowers"
   ],

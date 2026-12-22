@@ -94,11 +94,13 @@ type scanStats struct {
 }
 
 type sourceCounts struct {
-	SessionsScanned                    int `json:"sessions_scanned"`
-	HumanTurns                         int `json:"human_turns"`
-	MachineTurns                       int `json:"machine_turns"`
-	PromptTurns                        int `json:"prompt_turns"`
-	HumanTurnsInMachineCreatedSessions int `json:"human_turns_in_machine_created_sessions"`
+	SkillCountBasis                    string `json:"skill_count_basis"`
+	SkillLoads                         int    `json:"skill_loads"`
+	SessionsScanned                    int    `json:"sessions_scanned"`
+	HumanTurns                         int    `json:"human_turns"`
+	MachineTurns                       int    `json:"machine_turns"`
+	PromptTurns                        int    `json:"prompt_turns"`
+	HumanTurnsInMachineCreatedSessions int    `json:"human_turns_in_machine_created_sessions"`
 }
 
 type paseoProvenance struct {
@@ -129,7 +131,7 @@ func summarizeSources(opt options, sessions []session, stats scanStats) sourceSu
 	r := sourceSummary{BySource: map[string]*sourceCounts{}, PaseoProvenance: stats.paseoProvenance}
 	for _, name := range []string{"claude", "codex"} {
 		if opt.includes(name) {
-			r.BySource[name] = &sourceCounts{}
+			r.BySource[name] = &sourceCounts{SkillCountBasis: "invocations_and_inferred_reads"}
 		}
 	}
 	for _, s := range sessions {
@@ -138,6 +140,11 @@ func summarizeSources(opt options, sessions []session, stats scanStats) sourceSu
 			continue
 		}
 		c.SessionsScanned++
+		for _, ev := range s.events {
+			if ev.kind == "skill" {
+				c.SkillLoads++
+			}
+		}
 		for _, msg := range s.msgs {
 			switch msg.role {
 			case "human":
@@ -599,7 +606,7 @@ func paseoMachinePrompts(opt options, stats *scanStats) map[string]bool {
 	return ids
 }
 
-// readFile returns a session with at least one in-range message. A file whose
+// readFile keeps in-range messages and tool-only windows. A file whose
 // real path leaves the resolved store root, or is not a regular file, is
 // skipped and counted.
 func readFile(path, root, harness string, opt options, stats *scanStats) (session, bool) {
@@ -740,7 +747,7 @@ func readFile(path, root, harness string, opt options, stats *scanStats) (sessio
 		}
 		s.events = events
 	}
-	return s, len(s.msgs) > 0
+	return s, len(s.msgs) > 0 || len(s.events) > 0
 }
 
 type contentBlock struct {
@@ -865,6 +872,7 @@ func claudeEvents(record claudeRecord) []event {
 		switch {
 		case record.Type == "assistant" && block.Type == "tool_use":
 			var input struct {
+				ID       string `json:"id"`
 				Skill    string `json:"skill"`
 				Command  string `json:"command"`
 				FilePath string `json:"file_path"`
@@ -873,6 +881,10 @@ func claudeEvents(record claudeRecord) []event {
 			}
 			_ = json.Unmarshal(block.Input, &input)
 			switch block.Name {
+			case "skill", "mcp__opencode__skill":
+				if input.ID != "" {
+					events = append(events, event{kind: "skill", name: input.ID, ts: ts})
+				}
 			case "Skill":
 				if input.Skill != "" {
 					events = append(events, event{kind: "skill", name: input.Skill, ts: ts})

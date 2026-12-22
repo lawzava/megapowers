@@ -72,3 +72,8 @@
 {"id":"stop-fallback-uv-pytest-count","kind":"stop","input":{"last_assistant_message":"Done. uv run pytest: 5 passed","dirty_code_files":["app.py"]},"options":{},"expected":{"blocked":false}}
 {"id":"stop-fallback-gradlew-build-successful","kind":"stop","input":{"last_assistant_message":"Done. ./gradlew test: BUILD SUCCESSFUL","dirty_code_files":["App.go"]},"options":{},"expected":{"blocked":false}}
 {"id":"stop-fallback-not-verified-gap","kind":"stop","input":{"last_assistant_message":"Done. NOT VERIFIED: integration tests","dirty_code_files":["app.go"]},"options":{},"expected":{"blocked":false}}
+{"id":"shell-eval-external","kind":"shell","input":{"command":"eval 'git push origin main'"},"expected":{"blocked":true}}
+{"id":"shell-eval-benign","kind":"shell","input":{"command":"eval 'git status'"},"expected":{"blocked":false}}
+{"id":"shell-eval-skip-hook","kind":"shell","input":{"command":"eval 'git commit --no-verify -m demo'"},"expected":{"blocked":true}}
+{"id":"stop-fallback-zero-skipped","kind":"stop","input":{"last_assistant_message":"Done. 0 skipped","dirty_code_files":["app.go"]},"expected":{"blocked":true}}
+{"id":"stop-fallback-not-a-gap","kind":"stop","input":{"last_assistant_message":"Done. NOT VERIFIED: n/a","dirty_code_files":["app.go"]},"expected":{"blocked":true}}

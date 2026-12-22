@@ -329,6 +329,30 @@ Restart before expecting new guidance. Do not delete an older cache while a
 live session may still use it. A pinned local checkout changes only when you
 deliberately replace or update that checkout.
 
+### Upgrade an existing receipt installation
+
+If `doctor` reports `missing PostToolUseFailure`, an earlier passing command
+can hide a failed rerun. Upgrade the binary first. For hooks managed by
+`init`, preview with your original mode and binary directory. For example:
+
+```bash
+megapowers init --harness claude --mode ask --dry-run
+```
+
+Check the destination, rerun without `--dry-run`, then restart the host.
+For the factory plugin, update that plugin and its binary instead. Do not
+install a second set of hooks. For manually copied hooks, merge the new
+`PostToolUseFailure` entry from [the template](../extras/enforcement/claude/hooks.json).
+
+Check runtime delivery separately in a disposable repository. In a fresh
+session, edit a tracked source file, run a passing check, then rerun the
+same check with a failing result. Inspect the host's hook log for the
+failure event and the subsequent Stop response to a completion claim.
+Claude's default mode returns context, not a hard block. Codex has a
+dirty-tree fallback without command receipts. The OpenCode package posts
+an idle note only if the host supplies the final assistant message.
+Missing events mean runtime verification is incomplete.
+
 ## Uninstall
 
 Remove the [optional checks](#remove-local-checks) first if installed.

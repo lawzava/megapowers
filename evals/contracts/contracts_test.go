@@ -136,6 +136,9 @@ func TestCoverageInventory(t *testing.T) {
 	if strings.Contains(strings.ToLower(output), "coverage means") || !strings.Contains(output, "not behavioral skill evidence") {
 		t.Error("inventory overstates deterministic coverage")
 	}
+	if !strings.Contains(output, "| ui-and-visual-build | experimental |") || !strings.Contains(output, "| verify-and-finish | stable |") || !strings.Contains(output, "not results") {
+		t.Error("inventory must distinguish catalog maturity from declared studies and results")
+	}
 }
 
 func TestPortabilityBoundary(t *testing.T) {

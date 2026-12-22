@@ -89,6 +89,44 @@ func codexCall(ts, kind, field, text string) string {
 // The scorecard turns transcripts and run journals into per-project outcome
 // signals: which skills loaded, which corrections followed them, which gates
 // fired, and how many reports claimed verification.
+func TestToolOnlySkillScorecard(t *testing.T) {
+	root, dir := repoRoot(t), t.TempDir()
+	writeLines(t, filepath.Join(dir, "project", "agent.jsonl"),
+		claudeUser("2026-10-10T09:00:00Z", "Start."),
+		claudeAssistant("2026-10-11T09:01:00Z", toolUse("t", "Skill", map[string]any{"skill": "megapowers:design-and-plan"})),
+	)
+	for _, tool := range []string{buildSessionMine(t, root), buildOpenCodeMine(t, root)} {
+		out, code := run(t, root, isolatedMineEnv(t), tool, "scorecard", "--since", "2026-10-11", "--all-workspaces", "--harness", "claude", "--claude-root", dir, "--format", "json")
+		var card struct {
+			scorecard
+			BySource map[string]struct {
+				Loads int `json:"skill_loads"`
+			} `json:"by_source"`
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &card) != nil || card.SessionsScanned != 1 || card.HumanTurns != 0 || len(card.Skills) != 1 || card.BySource["claude"].Loads != 1 {
+			t.Errorf("%s: tool-only window lost: %s", tool, out)
+		}
+	}
+}
+
+func TestClaudeLowercaseToolTranscript(t *testing.T) {
+	root, dir := repoRoot(t), t.TempDir()
+	writeLines(t, filepath.Join(dir, "project", "adapter.jsonl"),
+		claudeUser("2026-10-10T09:00:00Z", "Start."),
+		claudeAssistant("2026-10-10T09:01:00Z", toolUse("s", "skill", map[string]any{"id": "design-and-plan"})),
+		claudeAssistant("2026-10-10T09:02:00Z", toolUse("b", "skill", map[string]any{"id": "other", "skill": "verify-and-finish"})),
+		claudeAssistant("2026-10-10T09:03:00Z", toolUse("c", "mcp__opencode__skill", map[string]any{"id": "design-and-plan"})),
+		claudeAssistant("2026-10-10T09:04:00Z", toolUse("d", "mcp__unrelated__skill", map[string]any{"id": "verify-and-finish"})),
+	)
+	for _, tool := range []string{buildSessionMine(t, root), buildOpenCodeMine(t, root)} {
+		out, code := run(t, root, isolatedMineEnv(t), tool, "scorecard", "--all-workspaces", "--harness", "claude", "--claude-root", dir, "--format", "json")
+		var card scorecard
+		if code != 0 || json.Unmarshal([]byte(out), &card) != nil || len(card.Skills) != 2 || card.Skills[0].Name != "design-and-plan" || card.Skills[0].Loads != 2 || card.Skills[1].Name != "other" {
+			t.Errorf("%s: wrong skill names: %+v", tool, card.Skills)
+		}
+	}
+}
+
 func TestSessionMineScorecard(t *testing.T) {
 	root := repoRoot(t)
 	tool := buildSessionMine(t, root)

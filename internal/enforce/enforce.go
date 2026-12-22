@@ -57,6 +57,7 @@ type hookInput struct {
 	ToolName             string         `json:"tool_name"`
 	ToolInput            map[string]any `json:"tool_input"`
 	ToolResponse         any            `json:"tool_response"`
+	IsInterrupt          bool           `json:"is_interrupt"`
 	SessionID            string         `json:"session_id"`
 	CWD                  string         `json:"cwd"`
 	LastAssistantMessage string         `json:"last_assistant_message"`
@@ -104,10 +105,11 @@ var (
 	waiverPattern                   = regexp.MustCompile(`\bbar-guard:allow[ \t]+\S`)
 
 	completionClaimPattern = regexp.MustCompile(`(?i)\b(done|complete|completed|ready to merge|ready for review|all set|fixed|resolved|finished)\b`)
-	explicitGapPattern     = regexp.MustCompile(`(?i)(not verified|\bunverified\b|\bnot run\b|\bskipped\b|\bblocked\b)`)
+	explicitGapPattern     = regexp.MustCompile(`(?i)\bnot verified(?:\.\s*remaining)?(?::?(?:[ \t]*\r?\n)+[ \t]*[-*+][ \t]+|:[ \t]*)([^\r\n]+)`)
+	gapDetailPattern       = regexp.MustCompile(`\pL`)
+	placeholderGap         = regexp.MustCompile(`^(?:<[^>]+>|(?:\d+ (?:passed|failed|skipped)[,\s]*)+)$`)
 	hedgeOrNegatePattern   = regexp.MustCompile(`(?i)\b(not|never|didn't|hasn't|haven't|won't|wouldn't|might|may|maybe|probably|hopefully|should|could|would|if|whether|without|unless)\b`)
-	ranReceiptPattern      = regexp.MustCompile(`(?i)(?:^|\b(?:and|then)\s+)(?:(?:i|we)\s+)?(?:ran|executed|verified\s+with)\s+` + "`?" + receiptRunnerPattern + receiptArgsPattern + "`?" + receiptResultPattern)
-	directReceiptPattern   = regexp.MustCompile(`(?i)^` + "`?" + receiptRunnerPattern + receiptArgsPattern + "`?" + receiptResultPattern)
+	proseReceiptPattern    = regexp.MustCompile(`(?i)(?:^|(?:^|\b(?:and|then)\s+)(?:(?:i|we)\s+)?(?:ran|executed|verified\s+with)\s+)` + "`?(" + receiptRunnerPattern + receiptArgsPattern + ")`?" + receiptResultPattern)
 	clauseBreakPattern     = regexp.MustCompile(`[\n;]+|\.(?:\s+|$)`)
 )
 
@@ -276,7 +278,7 @@ func inferMode(event string) string {
 	switch strings.ToLower(strings.TrimSpace(event)) {
 	case "pretooluse":
 		return "pre-tool-use"
-	case "posttooluse":
+	case "posttooluse", "posttoolusefailure":
 		return "post-tool-use"
 	case "stop":
 		return "stop"
@@ -553,52 +555,73 @@ func extractEditUnits(toolInput map[string]any) []editUnit {
 	return out
 }
 
-func hasVerificationResultOrGap(msg string) bool {
-	if explicitGapPattern.MatchString(msg) {
-		return true
-	}
-	for _, clause := range clauseBreakPattern.Split(msg, -1) {
-		clause = strings.TrimSpace(clause)
-		if clause == "" || strings.Contains(clause, "?") || hedgeOrNegatePattern.MatchString(clause) {
+func hasSpecificGap(msg string) bool {
+	msg = strings.ReplaceAll(msg, "**", "")
+	for _, match := range explicitGapPattern.FindAllStringSubmatch(msg, -1) {
+		first := clauseBreakPattern.Split(match[1], 2)[0]
+		detail := strings.ToLower(strings.Trim(first, " \t.!?;:*_`"))
+		switch detail {
+		case "none", "n/a", "na", "<gap>", "skipped", "blocked", "0 skipped", "not run":
 			continue
 		}
-		if ranReceiptPattern.MatchString(clause) || directReceiptPattern.MatchString(clause) {
+		if gapDetailPattern.MatchString(detail) && !placeholderGap.MatchString(detail) {
 			return true
 		}
 	}
 	return false
 }
 
+func hasVerificationResult(msg, dir string, files []string) bool {
+	remaining := files
+	for _, clause := range clauseBreakPattern.Split(msg, -1) {
+		clause = strings.TrimSpace(clause)
+		if clause == "" || strings.Contains(clause, "?") || hedgeOrNegatePattern.MatchString(clause) {
+			continue
+		}
+		if match := proseReceiptPattern.FindStringSubmatch(clause); match != nil {
+			remaining = uncovered(strings.Fields(strings.TrimSuffix(match[1], ":")), dir, remaining)
+		}
+	}
+	return len(remaining) == 0
+}
+
 func handleStop(input hookInput, advisory, ask bool) hookResponse {
-	if input.StopHookActive {
+	msg := strings.TrimSpace(input.LastAssistantMessage)
+	if input.StopHookActive || !completionClaimPattern.MatchString(msg) || hasSpecificGap(msg) {
 		return hookResponse{}
 	}
-	msg := strings.TrimSpace(input.LastAssistantMessage)
 	if receipt, ok := trustedStopReceipt(input.SessionID); ok {
 		// The session receipt is the source of truth: untouched
 		// pre-existing dirty files do not block, and prose claims cannot
 		// replace a real gate.
+		scopes := loadVerificationScopes(receipt.BaselineCWD)
+		missing := scopes.refresh(&receipt)
 		if len(receipt.ModifiedCodeFiles) == 0 || receipt.VerificationFresh {
-			return hookResponse{}
-		}
-		if msg == "" || !completionClaimPattern.MatchString(msg) || explicitGapPattern.MatchString(msg) {
 			return hookResponse{}
 		}
 		files := receipt.UnverifiedCodeFiles
 		if len(files) == 0 {
 			files = receipt.ModifiedCodeFiles
 		}
-		reason := fmt.Sprintf("This session modified code files (%s) after its last passing verification command. A claimed result in the final message does not count: run the relevant check (test, lint, build, or blueprint gate) so the hook records it, or state the NOT VERIFIED gap.", strings.Join(files, ", "))
+		reason := fmt.Sprintf("This session modified code files (%s) or lost verification after its last passing verification command. A claimed result in the final message does not count: run the relevant check (test, lint, build, or blueprint gate) so the hook records it, or state NOT VERIFIED: followed by the specific gap.", strings.Join(files, ", "))
+		if len(missing) > 0 {
+			reason += " Missing: " + strings.Join(missing, ", ") + "."
+		}
 		return stopVerdict(reason, advisory, ask)
 	}
 	dirty := dirtyCodeFiles(input.CWD)
 	if len(dirty) == 0 {
 		return hookResponse{}
 	}
-	if msg == "" || !completionClaimPattern.MatchString(msg) || hasVerificationResultOrGap(msg) {
+	root := canonicalRepoRoot(input.CWD)
+	_, scopes := blueprintGates(root)
+	if scopes == nil && hasVerificationResult(msg, displayPath(resolvedCWD(input.CWD), root), dirty) {
 		return hookResponse{}
 	}
 	reason := fmt.Sprintf("Modified code files (%s) lack a fresh verification command/result or explicit NOT VERIFIED gap in the final message. Run the relevant check or state what remains unverified.", strings.Join(dirty, ", "))
+	if scopes != nil {
+		reason += " Missing: " + strings.Join(scopes.refresh(&sessionReceipt{ModifiedCodeFiles: dirty}), ", ") + "."
+	}
 	return stopVerdict(reason, advisory, ask)
 }
 
@@ -736,7 +759,7 @@ func inspectShellCommandDepth(command string, depth int) string {
 }
 
 func nestedShellScript(tokens []string) (string, bool) {
-	if len(tokens) < 3 {
+	if len(tokens) < 2 {
 		return "", false
 	}
 	switch filepath.Base(tokens[0]) {
@@ -937,7 +960,8 @@ func dirtyCodeFiles(cwd string) []string {
 
 func isCodeFile(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".sh", ".sql":
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".sh", ".sql",
+		".java", ".kt", ".kts", ".css", ".scss", ".html", ".vue", ".svelte", ".cs", ".fs", ".vb", ".rb", ".ex", ".exs", ".groovy", ".scala", ".clj", ".swift", ".mts", ".cts":
 		return true
 	}
 	return false

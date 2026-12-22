@@ -1,0 +1,187 @@
+[
+  {
+    "id":"and-chain-options",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"false && set -o pipefail; npm test | cat","exit":0,"decision":"block"},
+      {"command":"true && set -o pipefail && npm test | cat","exit":0,"decision":"allow"},
+      {"command":"true && set -o pipefail && npm test | cat","exit":1,"decision":"block"},
+      {"command":"true && set -o pipefail && npm test | cat","exit":0,"decision":"allow"},
+      {"edit":"app.go","decision":"block"},
+      {"command":"cd a && set -o pipefail && npm test 2>&1 | tail -20","exit":0,"decision":"allow"},
+      {"edit":"app.go","decision":"block"},
+      {"command":"false && set -o pipefail && echo skipped; npm test | cat","exit":0,"decision":"block"}
+    ]
+  },
+  {
+    "id":"reject-shell-plus-flag",
+    "blueprint":{"gates":{"bad":["bash","+e","-c","true"]},"verification_scopes":{"bad":["."]}},
+    "steps":[{"edit":"app.go","decision":"block"},{"command":"bash +e -c true","exit":0,"decision":"block"}]
+  },
+  {
+    "id":"retire-broad-failures",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"npm test","exit":1,"decision":"block"},
+      {"blueprint":{"gates":{"unit":["make","unit"]},"verification_scopes":{"unit":["."]}},"command":"make unit","exit":0,"decision":"allow"},
+      {"blueprint":{},"command":"go test ./...","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"conditional-groups",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"test -d node_modules || { npm ci && npm test; }","exit":0,"decision":"block"},
+      {"command":"set -e; true || { echo missing; { echo nested; npm test; }; }","exit":0,"decision":"block"},
+      {"command":"{ true; } || npm test","exit":0,"decision":"block"},
+      {"command":"set -e; { npm test; } || true","exit":0,"decision":"block"},
+      {"command":"set -e; { npm test; true; } || true","exit":0,"decision":"block"},
+      {"command":"set -e; false && { echo missing; npm test; }; true","exit":0,"decision":"block"},
+      {"command":"true || { echo missing; { echo nested; }; }; npm test","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"conditional-pipelines",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"true || echo x | npm test","exit":0,"decision":"block"},
+      {"command":"set -eo pipefail; true || echo x |& cat | npm test","exit":0,"decision":"block"},
+      {"command":"true || { echo x; echo y; } |& npm test","exit":0,"decision":"block"},
+      {"command":"true || echo x | { echo y; npm test; }","exit":0,"decision":"block"},
+      {"command":"set -e; false && echo x | npm test; true","exit":0,"decision":"block"},
+      {"command":"set -e; { npm test; } | cat","exit":0,"decision":"block"},
+      {"command":"true || { echo x; } | cat; npm test","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"conditional-options",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"true || set -e; npm test; true","exit":0,"decision":"block"},
+      {"command":"true || { echo x; set -o pipefail; }; npm test | cat","exit":0,"decision":"block"},
+      {"command":"false && set -e; npm test; true","exit":0,"decision":"block"},
+      {"command":"set -e; false || set +e; npm test; true","exit":0,"decision":"block"},
+      {"command":"set -o pipefail | cat; npm test | cat","exit":0,"decision":"block"},
+      {"command":"set -eo pipefail; true || echo x; { npm test; } | cat","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"conditional-prefix",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"true || echo missing; npm test","exit":0,"decision":"allow"},
+      {"command":"true || echo missing; npm test","exit":1,"decision":"block"},
+      {"command":"true || echo missing; npm test","exit":0,"decision":"allow"},
+      {"command":"go test -run TestX ./a","exit":1,"decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"scratch-is-not-repo",
+    "steps":[{"edit":"../helper.go","decision":"allow"},{"edit":"main.go","decision":"block"},{"command":"go test ./...","exit":0,"decision":"allow"}]
+  },
+  {
+    "id":"switch-to-declared-script",
+    "steps":[
+      {"edit":"app.go","decision":"block"},
+      {"command":"npm test","exit":1,"decision":"block"},
+      {"blueprint":{"gates":{"lint":["bash","scripts/validate.sh"]},"verification_scopes":{"lint":["."]}},"command":"bash scripts/validate.sh","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id":"wrapped-inline",
+    "blueprint":{"gates":{"bad":["env","bash","-c","true"]},"verification_scopes":{"bad":["."]}},
+    "steps":[{"edit":"app.go","decision":"block"},{"command":"env bash -c true","exit":0,"decision":"block"}]
+  },
+  {
+    "id": "vet-and-package-flags",
+    "steps": [
+      {"edit":"a/a.go","decision":"block"},
+      {"command":"go vet ./b","exit":0,"decision":"block"},
+      {"command":"go test -count 1 -timeout 5m ./a","exit":0,"decision":"allow"},
+      {"command":"cd a && go test ./...","exit":1,"decision":"block"},
+      {"command":"go vet ./b","exit":0,"decision":"block"},
+      {"command":"cd a && go test ./...","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id": "package-recovery",
+    "steps": [
+      {"edit":"a/a.go","decision":"block"},
+      {"edit":"b/b.go","decision":"block"},
+      {"command":"go test ./a && go test ./b","exit":0,"decision":"allow"},
+      {"command":"go test ./b","exit":1,"decision":"block"},
+      {"command":"go test ./a","exit":0,"decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id": "unrelated-package",
+    "steps": [
+      {"edit":"a/a.go","decision":"block"},
+      {"command":"go test","exit":0,"decision":"block"},
+      {"command":"go test .","exit":0,"decision":"block"},
+      {"command":"go test -run ./... ./b","exit":0,"decision":"block"},
+      {"command":"cd b && go test ./...","exit":0,"decision":"block"},
+      {"command":"go test -count=1 ./b","exit":0,"decision":"block"},
+      {"command":"go test ./...","exit":1,"decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id": "failed-rerun-without-edit",
+    "steps": [
+      {"edit":"a/a.go","decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"allow"},
+      {"command":"go test ./...","exit":1,"decision":"block"},
+      {"command":"go test ./b","exit":0,"decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"allow"},
+      {"edit":"a/a.go","decision":"block"}
+    ]
+  },
+  {
+    "id": "declared-gates",
+    "blueprint": {
+      "gates":{"frontend":["make","web"],"backend":["make","api"],"all":["make","lint"]},
+      "verification_scopes":{"frontend":["web"],"backend":["api"],"all":["."]}
+    },
+    "steps": [
+      {"edit":"web/page.vue","decision":"block"},
+      {"command":"make api","exit":0,"decision":"block"},
+      {"command":"make web","exit":0,"decision":"block"},
+      {"command":"make lint","exit":0,"decision":"allow"},
+      {"edit":"api/Handler.java","decision":"block"},
+      {"command":"make lint","exit":0,"decision":"block"},
+      {"command":"make api","exit":0,"decision":"allow"}
+    ]
+  },
+  {
+    "id": "prefix-boundary",
+    "blueprint": {"gates":{"go":["go","test","./a"]},"verification_scopes":{"go":["a"]}},
+    "steps": [
+      {"edit":"abc/main.go","decision":"block"},
+      {"command":"go test ./a","exit":0,"decision":"block"},
+      {"command":"go test ./...","exit":0,"decision":"block"}
+    ]
+  },
+  {
+    "id": "explicit-gaps",
+    "steps": [
+      {"edit":"app.go","decision":"block"},
+      {"message":"Done, 0 skipped.","decision":"block"},
+      {"message":"Done. NOT VERIFIED: none","decision":"block"},
+      {"message":"Done. NOT VERIFIED: n/a","decision":"block"},
+      {"message":"Done. NOT VERIFIED: <gap>","decision":"block"},
+      {"message":"Done. NOT VERIFIED: <specific gap>","decision":"block"},
+      {"message":"Done. NOT VERIFIED: 0 passed, 0 skipped","decision":"block"},
+      {"message":"Done. NOT VERIFIED: none. Done.","decision":"block"},
+      {"message":"Done. **NOT VERIFIED:** none","decision":"block"},
+      {"message":"Done. **NOT VERIFIED**: browser tests","decision":"allow"},
+      {"message":"Done. **NOT VERIFIED:**\n\n- browser tests","decision":"allow"},
+      {"message":"Done. **NOT VERIFIED**\n- API checks","decision":"allow"},
+      {"message":"Done. NOT VERIFIED: 3 DB tests skipped, no database","decision":"allow"},
+      {"message":"Done. NOT VERIFIED. Remaining: DB tests","decision":"allow"},
+      {"message":"Done.","decision":"block"}
+    ]
+  }
+]

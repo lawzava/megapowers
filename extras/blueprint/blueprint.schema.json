@@ -34,6 +34,16 @@
       "additionalProperties": { "$ref": "#/$defs/argv" },
       "minProperties": 1
     },
+    "verification_scopes": {
+      "description": "Optional strict verification. Map each required gate name to repository-relative directories. Use . for the entire tree. All matching gates must pass; unmapped paths remain unverified.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    },
     "risk_tiers": {
       "description": "Risk tiers for a diff. Precedence is Tier 2 > Tier 1 > Tier 0, taken as the maximum across every changed file. Tier 2: any changed file matches tier2_deny_zone_globs, even if it also matches a Tier 0 glob (AGENTS.md is Tier 2 although it matches **/*.md). Tier 0: every changed file matches tier0_mechanical_globs, no changed file is a test file, and the diff changes at most tier0_max_changed_lines lines. Tier 1: every other diff, including an empty diff. Globs are repository-relative and slash-separated; ** matches any number of path segments.",
       "type": "object",

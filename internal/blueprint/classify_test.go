@@ -61,6 +61,39 @@ func TestMatchGlob(t *testing.T) {
 	}
 }
 
+func TestVerificationScopeContract(t *testing.T) {
+	for _, argv := range []string{`["pytest","-k","not slow"]`, `["bash","-c","foo"]`, `["bash","+e","-c","true"]`, `["go","test","-run","TestA|TestB"]`, `["eval","test"]`, `["env","bash","-c","true"]`} {
+		bp := Blueprint{Gates: json.RawMessage(`{"unit":` + argv + `}`), VerificationScopes: json.RawMessage(`{"unit":["."]}`)}
+		if err := Validate(bp); err == nil || !strings.Contains(err.Error(), "unit") {
+			t.Errorf("accepted unsupported gate %s (%v)", argv, err)
+		}
+	}
+	for _, tc := range []struct {
+		scopes string
+		valid  bool
+	}{
+		{`{"unit":["src/api","."]}`, true},
+		{`{"missing":["."]}`, false},
+		{`{"unit":["../app"]}`, false},
+		{`{"unit":["/app"]}`, false},
+		{`{"unit":["pkg/*"]}`, false},
+		{`{"unit":["pkg/{x}"]}`, false},
+		{`{"unit":["pkg/ "]}`, false},
+		{`{"unit":[]}`, false},
+		{`{}`, false},
+		{`null`, false},
+	} {
+		var bp Blueprint
+		err := json.Unmarshal([]byte(`{"gates":{"unit":["go","test","./..."]},"verification_scopes":`+tc.scopes+`}`), &bp)
+		if err == nil {
+			err = Validate(bp)
+		}
+		if (err == nil) != tc.valid {
+			t.Errorf("%s: valid=%t, err=%v", tc.scopes, tc.valid, err)
+		}
+	}
+}
+
 func TestIsTestFile(t *testing.T) {
 	yes := []string{"foo_test.go", "pkg/foo_test.go", "a.test.ts", "src/a.test.mjs", "b.spec.js", "test_x.py", "pkg/test_x.py", "tests/x.py", "pkg/tests/unit/x.py", "__tests__/a.js", "src/__tests__/a.js", "Pkg/Foo_Test.go"}
 	no := []string{"foo.go", "testing.md", "contest.go", "attest/a.go", "docs/test-plan.md", "latest_x.py"}

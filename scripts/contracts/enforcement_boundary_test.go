@@ -99,6 +99,19 @@ func TestEnforcementValidateRunsAllOpenCodeNodeSuites(t *testing.T) {
 func TestFactoryCompanionPluginBoundaryAndGracefulHook(t *testing.T) {
 	root := repoRoot(t)
 	factoryRoot := filepath.Join(root, "plugins", "megapowers-factory")
+	var wiring struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Command string }
+		}
+	}
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(factoryRoot, "hooks/hooks.json"))), &wiring); err != nil {
+		t.Fatal(err)
+	}
+	failure := wiring.Hooks["PostToolUseFailure"]
+	if len(failure) != 1 || failure[0].Matcher != "Bash" || len(failure[0].Hooks) != 1 || !strings.Contains(failure[0].Hooks[0].Command, "--mode post-tool-use") {
+		t.Error("factory must report failed Bash calls to the session receipt")
+	}
 	for _, rel := range []string{
 		".claude-plugin/plugin.json",
 		"hooks/hooks.json",

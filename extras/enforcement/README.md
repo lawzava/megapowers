@@ -30,11 +30,23 @@ boundary.
   sleeps inside loop bodies are allowed.
 - Both guards run before `MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1`: that switch
   approves external effects only, never bypasses or foreground waits.
-- **Session receipts:** `--mode post-tool-use` records, per session, which code
-  files the session edited and whether a passing verification command ran
-  after the last edit. When a receipt exists, `Stop` trusts it instead of the
+- **Session receipts:** `--mode post-tool-use` records files edited by the
+  session and checks since each edit. Wire both `PostToolUse` and
+  `PostToolUseFailure` for Claude Bash. Receipts cover only this repository,
+  not scratch files outside it. Rerun a failed command. A plain root
+  `go test ./...` can also clear local package test failures, including
+  `-run` filters, but not race, tagged or vet failures. Local Go package
+  checks do not clear sibling packages.
+  Other recognized runners are broad heuristics unless you opt into
+  [declared scopes](../blueprint/README.md#verification-scopes).
+  Prefer standalone checks. A piped brace group can hide the exit status
+  of an earlier command in the group. The receipt may withhold credit even
+  with `set -eo pipefail`; rerun the check directly.
+  When a trusted receipt exists, `Stop` uses it instead of the
   final message: prose such as `make test: passed` cannot replace a recorded
-  gate. Only an explicit `NOT VERIFIED` gap releases a stale receipt. Without
+  gate. Report an actual gap as `NOT VERIFIED. Remaining: database tests`
+  or `NOT VERIFIED: database tests`. This permits an honest status report
+  without marking the edits verified. `0 skipped` is not a gap. Without
   a receipt (Codex), `Stop` falls back to `git status` plus a concrete prose
   receipt such as `pnpm test: passed`, `bun test: 12 passed`, or
   `./gradlew test: BUILD SUCCESSFUL`.

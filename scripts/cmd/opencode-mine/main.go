@@ -72,6 +72,7 @@ type message struct {
 }
 
 type session struct {
+	cohorts map[cohort]cohortScore
 	harness string
 	base    string
 	cwd     string
@@ -86,11 +87,12 @@ type session struct {
 // that precede it, so a correction can be tied to the skills loaded since
 // the previous human turn.
 type event struct {
-	kind  string
-	name  string
-	ts    time.Time
-	cwd   string
-	after int
+	direct bool
+	kind   string
+	name   string
+	ts     time.Time
+	cwd    string
+	after  int
 }
 
 type scanStats struct {
@@ -110,6 +112,8 @@ type scanStats struct {
 }
 
 type sourceCounts struct {
+	SkillCountBasis                    string `json:"skill_count_basis"`
+	SkillCallErrors                    int    `json:"skill_call_errors,omitempty"`
 	Status                             string `json:"status,omitempty"`
 	Environment                        string `json:"environment,omitempty"`
 	SessionsScanned                    int    `json:"sessions_scanned"`
@@ -150,7 +154,10 @@ func summarizeSources(opt options, sessions []session, stats scanStats) sourceSu
 	}
 	for _, name := range []string{"claude", "codex", "opencode"} {
 		if opt.includes(name) {
-			r.BySource[name] = &sourceCounts{}
+			r.BySource[name] = &sourceCounts{SkillCountBasis: "invocations_and_inferred_reads"}
+			if name == "opencode" {
+				r.BySource[name].SkillCountBasis = "completed_or_legacy_calls_and_inferred_reads"
+			}
 		}
 	}
 	for _, s := range sessions {
@@ -175,6 +182,8 @@ func summarizeSources(opt options, sessions []session, stats scanStats) sourceSu
 			switch ev.kind {
 			case "skill":
 				c.SkillLoads++
+			case "skill_error":
+				c.SkillCallErrors++
 			case "attached":
 				c.SkillAttachments++
 			}
@@ -575,9 +584,10 @@ type openCodeInfo struct {
 }
 
 type openCodeMessage struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-	Name string `json:"name"`
+	Agent string `json:"agent"`
+	Type  string `json:"type"`
+	Text  string `json:"text"`
+	Name  string `json:"name"`
 	// Skills lists skill bodies the harness attached to a user message
 	// because its text named them. Only the ID is read; the body is not.
 	Skills []struct {
@@ -597,6 +607,9 @@ type openCodeMessage struct {
 			SessionID string `json:"sessionID"`
 		} `json:"native"`
 		State struct {
+			Metadata struct {
+				Exit json.RawMessage `json:"exit"`
+			} `json:"metadata"`
 			Status  string          `json:"status"`
 			Input   json.RawMessage `json:"input"`
 			Content []contentBlock  `json:"content"`
@@ -714,7 +727,7 @@ func loadOpenCode(opt options, stats *scanStats) []session {
 		if info.Location.Directory == "" || (!opt.all && filepath.Clean(info.Location.Directory) != opt.workspace) {
 			continue
 		}
-		s := session{harness: "opencode", base: info.ID, cwd: filepath.Clean(info.Location.Directory)}
+		s := session{harness: "opencode", base: info.ID, cwd: filepath.Clean(info.Location.Directory), cohorts: map[cohort]cohortScore{}}
 		ids := map[string]bool{}
 		child := info.ParentID != ""
 		// A follow-up is a human turn after an earlier prompt turn: a human
@@ -728,15 +741,6 @@ func loadOpenCode(opt options, stats *scanStats) []session {
 			if json.Unmarshal(raw, &msg) != nil || msg.Type == "" {
 				stats.skippedLines++
 				continue
-			}
-			// Claude Agent's content-native ID is the SDK transcript's
-			// sessionId. No sdk-ts, title, timing, or text heuristics.
-			if msg.Type == "assistant" && msg.Model.ProviderID == "claude-agent" {
-				for _, block := range msg.Content {
-					if block.Native.SessionID != "" {
-						ids[block.Native.SessionID] = true
-					}
-				}
 			}
 			ts := time.Time{}
 			if msg.Time.Created > 0 {
@@ -758,6 +762,34 @@ func loadOpenCode(opt options, stats *scanStats) []session {
 			if opt.hasSince && (ts.IsZero() || ts.Before(opt.since)) {
 				continue
 			}
+			// A session can change provider or agent. Attribute only the calls
+			// in this message, and count the session once per observed pair.
+			if msg.Type == "assistant" && len(msg.Content) > 0 {
+				// Only in-range native IDs can replace a Claude transcript.
+				if msg.Model.ProviderID == "claude-agent" {
+					for _, block := range msg.Content {
+						if block.Native.SessionID != "" {
+							ids[block.Native.SessionID] = true
+						}
+					}
+				}
+				key := cohort{msg.Model.ProviderID, msg.Agent}
+				key.Provider = cohortLabel(key.Provider, "provider-", opt.sanitize)
+				key.Agent = cohortLabel(key.Agent, "agent-", opt.sanitize)
+				count := s.cohorts[key]
+				for _, ev := range events {
+					if ev.kind == "skill" {
+						count.Loads++
+						if ev.direct {
+							count.Direct++
+						}
+					}
+					if ev.kind == "skill_error" {
+						count.Errors++
+					}
+				}
+				s.cohorts[key] = count
+			}
 			for _, m := range msgs {
 				m.cwd = s.cwd
 				if followUp && m.role == "human" {
@@ -773,8 +805,10 @@ func loadOpenCode(opt options, stats *scanStats) []session {
 				s.events = append(s.events, ev)
 			}
 		}
-		if len(s.msgs) > 0 {
+		if len(s.msgs) > 0 || len(s.events) > 0 || len(s.cohorts) > 0 {
 			sessions = append(sessions, s)
+		}
+		if len(s.msgs)+len(s.events) > 0 {
 			for id := range ids {
 				stats.claudeIDs[id] = true
 			}
@@ -853,28 +887,44 @@ func parseOpenCode(record openCodeMessage, child bool, ts time.Time) ([]message,
 					ID              string `json:"id"`
 					Skill           string `json:"skill"`
 					Path            string `json:"path"`
+					FilePath        string `json:"filePath"`
 					Command         string `json:"command"`
 					Background      bool   `json:"background"`
 					RunInBackground bool   `json:"run_in_background"`
 				}
 				_ = json.Unmarshal(block.State.Input, &input)
+				complete := block.State.Status == "completed" || block.State.Status == ""
 				switch block.Name {
-				case "skill":
+				case "skill", "mcp__opencode__skill":
 					name := input.ID
 					if name == "" {
 						name = input.Skill
 					}
-					if name != "" {
-						events = append(events, event{kind: "skill", name: name, ts: ts})
+					if name != "" && complete {
+						events = append(events, event{kind: "skill", name: name, ts: ts, direct: true})
+					} else if block.State.Status == "error" {
+						events = append(events, event{kind: "skill_error", ts: ts})
 					}
 				case "read":
-					events = append(events, skillReads(input.Path, ts)...)
+					if complete {
+						if input.Path == "" {
+							input.Path = input.FilePath
+						}
+						events = append(events, skillReads(input.Path, ts)...)
+					}
 				case "shell", "bash":
+					if exit := string(block.State.Metadata.Exit); exit != "" && exit != "0" && exit != `"0"` {
+						complete = false
+					}
 					var commands []string
 					if !input.Background && !input.RunInBackground {
 						commands = []string{input.Command}
 					}
-					events = append(events, callEvents(input.Command, commands, ts)...)
+					for _, ev := range callEvents(input.Command, commands, ts) {
+						if complete || ev.kind != "skill" {
+							events = append(events, ev)
+						}
+					}
 				}
 				if block.State.Status == "error" {
 					denial := outputEvents(block.State.Error.Message, ts)
@@ -894,7 +944,7 @@ func parseOpenCode(record openCodeMessage, child bool, ts time.Time) ([]message,
 	return []message{{role: role, text: strings.Join(texts, "\n"), ts: ts}}, events
 }
 
-// readFile returns a session with at least one in-range message. A file whose
+// readFile keeps in-range messages and tool-only windows. A file whose
 // real path leaves the resolved store root, or is not a regular file, is
 // skipped and counted.
 func readFile(path, root, harness string, opt options, stats *scanStats) (session, bool) {
@@ -1044,7 +1094,7 @@ func readFile(path, root, harness string, opt options, stats *scanStats) (sessio
 		}
 		s.events = events
 	}
-	return s, len(s.msgs) > 0
+	return s, len(s.msgs) > 0 || len(s.events) > 0
 }
 
 type contentBlock struct {
@@ -1169,6 +1219,7 @@ func claudeEvents(record claudeRecord) []event {
 		switch {
 		case record.Type == "assistant" && block.Type == "tool_use":
 			var input struct {
+				ID       string `json:"id"`
 				Skill    string `json:"skill"`
 				Command  string `json:"command"`
 				FilePath string `json:"file_path"`
@@ -1177,6 +1228,10 @@ func claudeEvents(record claudeRecord) []event {
 			}
 			_ = json.Unmarshal(block.Input, &input)
 			switch block.Name {
+			case "skill", "mcp__opencode__skill":
+				if input.ID != "" {
+					events = append(events, event{kind: "skill", name: input.ID, ts: ts})
+				}
 			case "Skill":
 				if input.Skill != "" {
 					events = append(events, event{kind: "skill", name: input.Skill, ts: ts})
@@ -1864,7 +1919,32 @@ func closeOffText(text string) bool {
 	return reCloseOff.MatchString(text)
 }
 
+func cohortLabel(value, prefix string, sanitize bool) string {
+	if value == "" {
+		return "unknown"
+	}
+	if sanitize {
+		return hashKey(prefix, value)
+	}
+	return value
+}
+
+type cohort struct {
+	Provider string `json:"provider"`
+	Agent    string `json:"agent"`
+}
+
+type cohortScore struct {
+	cohort
+	Direct            int `json:"direct_skill_loads"`
+	Errors            int `json:"skill_call_errors"`
+	Sessions          int `json:"sessions"`
+	Loads             int `json:"loads"`
+	SessionsWithLoads int `json:"sessions_with_loads"`
+}
+
 type scorecardReport struct {
+	Cohorts []cohortScore `json:"opencode_cohorts,omitempty"`
 	sourceSummary
 	Note            string         `json:"note"`
 	Scope           string         `json:"scope"`
@@ -1919,7 +1999,20 @@ func scorecard(opt options, sessions []session, stats scanStats) scorecardReport
 	skills := map[string]*skillScore{}
 	attached := map[string]*attachScore{}
 	workspaces := map[string]*workspaceScore{}
+	cohorts := map[cohort]cohortScore{}
 	for _, s := range sessions {
+		for name, observed := range s.cohorts {
+			score := cohorts[name]
+			score.cohort = name
+			score.Sessions++
+			score.Loads += observed.Loads
+			score.Direct += observed.Direct
+			score.Errors += observed.Errors
+			if observed.Loads > 0 {
+				score.SessionsWithLoads++
+			}
+			cohorts[name] = score
+		}
 		key := s.cwd
 		if key == "" {
 			key = "unknown"
@@ -2012,6 +2105,16 @@ func scorecard(opt options, sessions []session, stats scanStats) scorecardReport
 			}
 		}
 	}
+	for _, score := range cohorts {
+		report.Cohorts = append(report.Cohorts, score)
+	}
+	sort.Slice(report.Cohorts, func(i, j int) bool {
+		a, b := report.Cohorts[i], report.Cohorts[j]
+		if a.Provider != b.Provider {
+			return a.Provider < b.Provider
+		}
+		return a.Agent < b.Agent
+	})
 	for _, score := range skills {
 		report.Skills = append(report.Skills, *score)
 	}

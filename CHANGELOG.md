@@ -5,6 +5,20 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## 0.63.0 - 2026-12-22
+
+### Changed
+
+- If you already use Claude Code verification receipts, [update both the binary and the hooks](https://github.com/lawzava/megapowers/blob/v0.63.0/docs/install.md#upgrade-an-existing-receipt-installation) to record failed Bash reruns. `doctor` warns when a standalone receipt setup lacks `PostToolUseFailure` for Bash.
+- Verification receipts now catch more skipped checks. Testing an unrelated Go package no longer clears verification for an edited package.
+- The repository's OpenCode session miner reports direct skill-tool loads by provider and agent role separately from totals that include inferred file reads.
+- The 22 passive skills are unchanged.
+
+### Added
+
+- On hosts that report verification receipts, opt-in `verification_scopes` lets a repository require checks by directory.
+- A six-case OpenCode evaluation pilot. Only offline checks ran for this release. There are no speed or quality results.
+
 ## 0.62.0 - 2026-12-12
 
 ### Changed

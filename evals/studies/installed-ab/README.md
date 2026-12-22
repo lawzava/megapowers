@@ -9,6 +9,10 @@ Every disposable directory is removed on success and failure.
 
 Installed A/B is optional diagnostic evidence and does not gate a release.
 
+For the separate, opt-in OpenCode pilot, see [Three-way outcomes](../outcomes/README.md).
+It pairs the current and reduced catalogs with independent no-pack controls.
+It does not change `cases.json`, `holdout.json`, or the acceptance gates.
+
 ## Run
 
 Credential-free validation:
@@ -72,7 +76,8 @@ Its `opencode/opencode.json` is:
 ```
 
 Only treatment adds `skills`, pointing to this checkout's absolute
-`plugins/megapowers/skills` path. The runner re-hashes the live plugin tree
+`plugins/megapowers/skills` path except for the outcomes pilot, which uses
+verified staged trees for both catalogs. The runner re-hashes the selected tree
 before and after every arm and stops on drift. This detects changes at those
 boundaries, not transient modifications between them. Only Claude models
 (`claude-agent/*`) receive

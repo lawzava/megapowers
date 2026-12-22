@@ -236,6 +236,15 @@ func TestSessionReceiptIgnoresFailingOrUnprovenBashResults(t *testing.T) {
 		{"exitCode 2", "go test ./...", map[string]any{"stdout": "", "exitCode": 2}},
 		{"is_error", "go test ./...", map[string]any{"stdout": "boom", "is_error": true}},
 		{"interrupted", "go test ./...", map[string]any{"stdout": "", "interrupted": true}},
+		{"contradictory status", "go test ./...", map[string]any{"exitCode": 0, "exit_code": 1}},
+		{"contradictory output", "go test ./...", map[string]any{"exit_code": 0, "stdout": "FAIL\tpkg"}},
+		{"pending output", "go test ./...", map[string]any{"stdout": "running tests"}},
+		{"pending status", "go test ./...", map[string]any{"status": "running", "stdout": "ok pkg"}},
+		{"interrupted status", "go test ./...", map[string]any{"status": "interrupted", "exit_code": 0}},
+		{"mixed output", "go test ./...", "ok pkg\nfailed"},
+		{"ambiguous output", "go test ./...", "0 passed"},
+		{"interrupted with exit", "go test ./...", map[string]any{"exit_code": 0, "signal": "SIGINT"}},
+		{"ambiguous text", "go test ./...", "Exit code: 0\nExit code: 1"},
 		{"string exit code", "go test ./...", "Exit code: 1\nWall time: 2s\nOutput:\n--- FAIL: TestX"},
 		{"FAIL marker", "go test ./...", map[string]any{"stdout": "--- FAIL: TestX (0.00s)\nFAIL\tpkg\t0.1s", "stderr": ""}},
 		{"jest failed count", "npx jest", map[string]any{"stdout": "Tests: 2 failed, 10 passed", "stderr": ""}},
@@ -760,7 +769,8 @@ func TestClaudeHooksConfigIncludesSessionStart(t *testing.T) {
 	}
 	var cfg struct {
 		Hooks map[string][]struct {
-			Hooks []struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
 				Type    string `json:"type"`
 				Command string `json:"command"`
 				Timeout int    `json:"timeout"`
@@ -771,6 +781,10 @@ func TestClaudeHooksConfigIncludesSessionStart(t *testing.T) {
 		t.Fatalf("parse claude/hooks.json: %v", err)
 	}
 	entries := cfg.Hooks["SessionStart"]
+	failures := cfg.Hooks["PostToolUseFailure"]
+	if len(failures) != 1 || failures[0].Matcher != "Bash" || len(failures[0].Hooks) != 1 || failures[0].Hooks[0].Command != "megapowers-enforce --mode post-tool-use --ask" {
+		t.Fatalf("unexpected failure hook: %+v", failures)
+	}
 	if len(entries) == 0 || len(entries[0].Hooks) == 0 {
 		t.Fatalf("claude/hooks.json must define SessionStart hook")
 	}

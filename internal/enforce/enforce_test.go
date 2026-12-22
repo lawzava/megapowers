@@ -272,6 +272,7 @@ func TestStopGateRequiresFreshEvidenceAndCatchesUntrackedSubdirs(t *testing.T) {
 		"Fixed. Find out if go test passed.",
 		"Fixed. go test might not have passed.",
 		"Fixed. go test ./...||echo passed.",
+		"Fixed. Ran `go test ./different`: passed.",
 	} {
 		unrunCmdClaim, _ := json.Marshal(map[string]any{
 			"hook_event_name":        "Stop",

@@ -324,7 +324,7 @@ export function stripLeadingEnvAndWrappersCollect(tokens) {
 }
 
 export function nestedShellScript(tokens) {
-  if (tokens.length < 3) return null;
+  if (tokens.length < 2) return null;
   const base = baseName(tokens[0]);
   if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(base)) {
     for (let i = 1; i < tokens.length - 1; i += 1) {

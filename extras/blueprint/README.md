@@ -21,6 +21,38 @@ into Tier 0, and quotes non-ASCII or special characters in paths.
 The tool prints JSON with `tier`, `bar_guard` and `reasons`. Exit codes: 0
 success, 1 invalid blueprint or diff, 2 usage error.
 
+## Verification scopes
+
+For receipt-enabled hosts, opt in by adding `verification_scopes` alongside
+`gates` in the repository's `blueprint.json`. For example:
+
+```json
+{
+  "gates": {
+    "api": ["go", "test", "./api/..."],
+    "frontend": ["npm", "test"],
+    "lint": ["make", "lint"]
+  },
+  "verification_scopes": {
+    "api": ["api"],
+    "frontend": ["web", "ui"],
+    "lint": ["."]
+  }
+}
+```
+
+Every matching gate must pass after the edit. A change to `api/handler.go`
+needs `api` and `lint`. `api2/` only matches `lint`. Use repository-relative
+directories, not globs. Run each exact command from the root, without a
+wrapper, pipeline or extra flags. Use simple argument words without embedded
+spaces or shell operators. The check observes commands; it never runs
+commands from the blueprint. A declaration is a coverage assertion by the
+project, not proof that its tests are adequate.
+
+An unmapped file remains unverified. Run `megapowers blueprint -validate`
+to check the declarations. Remove `verification_scopes` to restore runner
+heuristics. Hosts with no receipt events cannot enforce this mapping.
+
 ## Risk tiers
 
 Precedence is **Tier 2 > Tier 1 > Tier 0**, taken as the maximum across every

@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -90,10 +91,12 @@ type Review struct {
 
 // Blueprint holds the fields this tool checks. Other keys are ignored.
 type Blueprint struct {
-	MergePolicy string    `json:"merge_policy,omitempty"`
-	Sandbox     *Sandbox  `json:"sandbox,omitempty"`
-	Review      *Review   `json:"review,omitempty"`
-	RiskTiers   RiskTiers `json:"risk_tiers"`
+	Gates              json.RawMessage `json:"gates,omitempty"`
+	VerificationScopes json.RawMessage `json:"verification_scopes,omitempty"`
+	MergePolicy        string          `json:"merge_policy,omitempty"`
+	Sandbox            *Sandbox        `json:"sandbox,omitempty"`
+	Review             *Review         `json:"review,omitempty"`
+	RiskTiers          RiskTiers       `json:"risk_tiers"`
 }
 
 // Result is the classification of one diff.
@@ -132,6 +135,11 @@ var testGlobMarkers = []string{"_test.", ".test.", ".spec.", "test_", "tests/", 
 // Tier 0 glob may match test files.
 func Validate(bp Blueprint) error {
 	var errs []error
+	if bp.VerificationScopes != nil {
+		if err := validateVerificationScopes(bp); err != nil {
+			errs = append(errs, fmt.Errorf("verification_scopes: %w", err))
+		}
+	}
 	if bp.MergePolicy != "" && !slices.Contains(MergePolicies, bp.MergePolicy) {
 		errs = append(errs, fmt.Errorf("merge_policy %q: want one of %v", bp.MergePolicy, MergePolicies))
 	}
@@ -173,6 +181,54 @@ func Validate(bp Blueprint) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+var gateWord = regexp.MustCompile(`^[\w./:@%+=,-]+$`)
+
+// SimpleGate is shared by the validator and receipt reader. An interpreter
+// may run a named script, not inline source or an environment wrapper.
+func SimpleGate(argv []string) bool {
+	if len(argv) == 0 || strings.Contains(argv[0], "=") {
+		return false
+	}
+	for _, word := range argv {
+		if !gateWord.MatchString(word) {
+			return false
+		}
+	}
+	switch path.Base(argv[0]) {
+	case "eval", "env", "sudo", "command", "exec", "timeout", "nice", "nohup", "time", "xargs", "pwsh", "powershell", "cmd":
+		return false
+	case "bash", "sh", "dash", "zsh", "ksh", "ash", "csh", "tcsh", "fish":
+		return len(argv) > 1 && !strings.HasPrefix(argv[1], "-") && !strings.HasPrefix(argv[1], "+")
+	}
+	return true
+}
+
+func validateVerificationScopes(bp Blueprint) error {
+	var gates map[string]json.RawMessage
+	var scopes map[string][]string
+	if json.Unmarshal(bp.Gates, &gates) != nil || json.Unmarshal(bp.VerificationScopes, &scopes) != nil || len(scopes) == 0 {
+		return errors.New("provide a nonempty map of gate names to directory lists and matching gates")
+	}
+	for name, dirs := range scopes {
+		var argv []string
+		if strings.TrimSpace(name) == "" || json.Unmarshal(gates[name], &argv) != nil || len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+			return fmt.Errorf("%q needs a named argv gate", name)
+		}
+		if !SimpleGate(argv) {
+			return fmt.Errorf("%q: use a direct command with simple argument words, no wrapper or inline shell", name)
+		}
+		if len(dirs) == 0 {
+			return fmt.Errorf("%q has no directories", name)
+		}
+		for _, dir := range dirs {
+			if dir == "" || strings.TrimSpace(dir) != dir || path.IsAbs(dir) || path.Clean(dir) != dir || dir == ".." || strings.HasPrefix(dir, "../") || strings.ContainsAny(dir, `*?[]{}!\:`) {
+				return fmt.Errorf("%q: use a repository-relative directory or . instead of %q", name, dir)
+			}
+		}
+	}
+	return nil
 }
 
 func tier0TestHit(g string) string {

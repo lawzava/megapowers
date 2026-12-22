@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,13 +27,16 @@ const brandName = "megapowers"
 // real verification command passed after the last code edit, so Stop does
 // not depend on worktree state or on prose in the final message.
 type sessionReceipt struct {
-	SessionID           string   `json:"session_id"`
-	ModifiedCodeFiles   []string `json:"modified_code_files"`
-	UnverifiedCodeFiles []string `json:"unverified_code_files,omitempty"`
-	VerificationFresh   bool     `json:"verification_fresh"`
-	LastGateCmd         string   `json:"last_gate_cmd,omitempty"`
-	LastGateAt          string   `json:"last_gate_at,omitempty"`
-	UpdatedAt           string   `json:"updated_at,omitempty"`
+	SessionID           string                       `json:"session_id"`
+	ModifiedCodeFiles   []string                     `json:"modified_code_files"`
+	UnverifiedCodeFiles []string                     `json:"unverified_code_files,omitempty"`
+	VerificationFresh   bool                         `json:"verification_fresh"`
+	FailedCommands      map[string]bool              `json:"failed_commands,omitempty"`
+	FailedGates         map[string]bool              `json:"failed_gates,omitempty"`
+	PassedGates         map[string]map[string]string `json:"passed_gates,omitempty"`
+	LastGateCmd         string                       `json:"last_gate_cmd,omitempty"`
+	LastGateAt          string                       `json:"last_gate_at,omitempty"`
+	UpdatedAt           string                       `json:"updated_at,omitempty"`
 	// BaselineCaptured is true when git status succeeded on the first hook
 	// call. BaselineDirtyFiles holds the code files that were already dirty
 	// then; ObservedDirtyFiles holds the fingerprints seen by the latest
@@ -53,6 +57,8 @@ var (
 	unsafeIDCharPattern  = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 	exitCodeTextPattern  = regexp.MustCompile(`(?im)^(?:exit code|process exited with code|exit status)[:\s]+(-?\d+)\b`)
 	failureMarkerPattern = regexp.MustCompile(`(?m)(^--- FAIL\b|^FAIL\b|\bFAILED\b|\b[1-9]\d*\s+(?:failed|failing|failures?)\b|^panic:|^npm ERR!|^error(?:\[E\d+\])?:|Command failed with exit code)`)
+	passMarkerPattern    = regexp.MustCompile(`(?im)^(?:ok|pass|build success(?:ful)?|success)\b|\b[1-9]\d*\s+passed\b`)
+	incompletePattern    = regexp.MustCompile(`(?im)^(?:(?:command |process )?(?:interrupted|cancelled|canceled|timed out|aborted|background task|failure|running in (?:the )?background(?:[ \t]+with ID\b.*)?)[.! \t\r]*$|(?:fail|failed|(?:\[INFO\] )?BUILD FAILURE|# fail [1-9]\d*)\b)`)
 )
 
 // verificationRunners are command prefixes, compared token by token after
@@ -206,19 +212,20 @@ func recordPostToolUse(input hookInput, now time.Time) error {
 		return nil
 	}
 	var edited []string
-	gateCmd := ""
+	cmd := ""
 	switch strings.ToLower(input.ToolName) {
 	case "edit", "write", "multiedit", "notebookedit", "patch", "apply_patch":
+		cwd := resolvedCWD(input.CWD)
 		for _, p := range editedPaths(input.ToolInput) {
 			if isCodeFile(p) {
-				edited = append(edited, displayPath(p, input.CWD))
+				if !filepath.IsAbs(p) {
+					p = filepath.Join(cwd, p)
+				}
+				edited = append(edited, physicalEditPath(p))
 			}
 		}
 	case "bash", "shell", "exec_command", "run_command":
-		cmd := firstString(input.ToolInput, "command", "cmd", "CommandLine")
-		if strings.TrimSpace(cmd) != "" && bashSucceeded(input.ToolResponse) && runsVerification(cmd, blueprintGates(input.CWD), 0) {
-			gateCmd = strings.TrimSpace(cmd)
-		}
+		cmd = strings.TrimSpace(firstString(input.ToolInput, "command", "cmd", "CommandLine"))
 	}
 	if _, err := ensureReceiptDir(true); err != nil {
 		return err
@@ -233,21 +240,36 @@ func recordPostToolUse(input hookInput, now time.Time) error {
 			// distrusts it and falls back to the git check.
 			return err
 		}
+		// The tool resolves relative arguments from its cwd, but membership
+		// is relative to the repository captured for this session.
+		if len(edited) > 0 {
+			base := input.CWD
+			if r.BaselineCaptured {
+				base = r.BaselineCWD
+			}
+			if root := canonicalRepoRoot(base); root != "" {
+				local := edited[:0]
+				for _, file := range edited {
+					if rel, err := filepath.Rel(root, file); err == nil && filepath.IsLocal(rel) {
+						local = append(local, filepath.ToSlash(rel))
+					}
+				}
+				edited = local
+			}
+		}
 		// Shell writes, and changes to files that were dirty before the
 		// session, count as session edits.
 		if shellEdits, err := r.observeDirty(); err == nil {
 			edited = mergePaths(edited, shellEdits)
 		}
-		if len(edited) > 0 {
-			r.ModifiedCodeFiles = mergePaths(r.ModifiedCodeFiles, edited)
-			r.UnverifiedCodeFiles = mergePaths(r.UnverifiedCodeFiles, edited)
-			r.VerificationFresh = false
-		}
-		if gateCmd != "" && len(edited) == 0 {
-			r.VerificationFresh = true
-			r.UnverifiedCodeFiles = nil
-			r.LastGateCmd = gateCmd
-			r.LastGateAt = now.Format(time.RFC3339)
+		r.markEdited(edited)
+		if cmd != "" {
+			event := strings.TrimSpace(input.HookEventName)
+			foreground := event == "PostToolUse" && input.ToolName == "Bash" && input.ToolInput["run_in_background"] != true
+			passed := !strings.EqualFold(event, "PostToolUseFailure") && !input.IsInterrupt && input.AgyError == "" && bashSucceeded(input.ToolResponse, foreground)
+			if len(edited) == 0 || !passed {
+				r.recordCheck(cmd, input.CWD, passed, now)
+			}
 		}
 		if r.ModifiedCodeFiles == nil {
 			r.ModifiedCodeFiles = []string{}
@@ -268,6 +290,29 @@ func mergePaths(existing, add []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// A new file may not exist yet. Resolve the nearest existing parent.
+func physicalEditPath(p string) string {
+	for parent := filepath.Clean(p); ; parent = filepath.Dir(parent) {
+		if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+			if suffix, err := filepath.Rel(parent, p); err == nil {
+				return filepath.Join(resolved, suffix)
+			}
+		}
+		if filepath.Dir(parent) == parent {
+			return p
+		}
+	}
+}
+
+func resolvedCWD(cwd string) string {
+	if cwd != "" {
+		if dir, err := filepath.EvalSymlinks(cwd); err == nil {
+			return dir
+		}
+	}
+	return cwd
 }
 
 func displayPath(p, cwd string) string {
@@ -328,52 +373,59 @@ func patchHeaderPaths(text string) []string {
 	return paths
 }
 
-// bashSucceeded reports whether a PostToolUse tool_response proves a zero
-// exit. An explicit exit code decides. Without one, the response must carry
-// no error or interruption flag and must contain non-empty output with no
-// failure marker: an empty response proves nothing.
-func bashSucceeded(resp any) bool {
+// A Claude foreground PostToolUse carries success even for silent tools.
+// Other hosts need a zero status or affirmative runner output.
+func bashSucceeded(resp any, foreground bool) bool {
+	var text strings.Builder
+	zero := false
 	switch v := resp.(type) {
-	case nil:
-		return false
 	case string:
-		if m := exitCodeTextPattern.FindStringSubmatch(v); m != nil {
-			return m[1] == "0"
-		}
-		return strings.TrimSpace(v) != "" && !failureMarkerPattern.MatchString(v)
+		text.WriteString(v)
 	case map[string]any:
-		for _, k := range []string{"is_error", "isError", "interrupted", "timed_out", "timedOut"} {
-			if b, ok := v[k].(bool); ok && b {
+		_, stdout := v["stdout"].(string)
+		_, stderr := v["stderr"].(string)
+		zero = foreground && stdout && stderr && v["interrupted"] == false && v["isImage"] == false
+		if status, ok := v["status"]; ok {
+			switch status {
+			case "completed", "success", "succeeded", "passed", "ok", float64(0):
+			default:
 				return false
 			}
 		}
-		if b, ok := v["success"].(bool); ok && !b {
-			return false
+		for _, k := range []string{"is_error", "isError", "interrupted", "is_interrupt", "timed_out", "timedOut", "cancelled", "canceled", "backgroundTaskId", "background_task_id", "error", "signal", "aborted"} {
+			if value := v[k]; value != nil && value != false && value != "" {
+				return false
+			}
 		}
-		if s, ok := v["error"].(string); ok && strings.TrimSpace(s) != "" {
+		if value, ok := v["success"]; ok && value != true {
 			return false
 		}
 		for _, k := range []string{"exit_code", "exitCode", "exit_status", "returncode", "returnCode", "code"} {
-			if raw, present := v[k]; present && raw != nil {
+			if raw, present := v[k]; present {
 				code, ok := numericCode(raw)
-				return ok && code == 0
+				if !ok || code != 0 {
+					return false
+				}
+				zero = true
 			}
 		}
-		var text strings.Builder
 		for _, k := range []string{"stdout", "stderr", "output", "aggregated_output", "formatted_output", "content"} {
 			if s, ok := v[k].(string); ok {
 				text.WriteString(s)
 				text.WriteByte('\n')
 			}
 		}
-		out := text.String()
-		if m := exitCodeTextPattern.FindStringSubmatch(out); m != nil {
-			return m[1] == "0"
-		}
-		return strings.TrimSpace(out) != "" && !failureMarkerPattern.MatchString(out)
 	default:
 		return false
 	}
+	out := text.String()
+	for _, m := range exitCodeTextPattern.FindAllStringSubmatch(out, -1) {
+		if m[1] != "0" {
+			return false
+		}
+		zero = true
+	}
+	return (zero || passMarkerPattern.MatchString(out)) && !failureMarkerPattern.MatchString(out) && !incompletePattern.MatchString(out)
 }
 
 func numericCode(v any) (int, bool) {
@@ -387,27 +439,34 @@ func numericCode(v any) (int, bool) {
 	return 0, false
 }
 
-// blueprintGates reads <cwd>/blueprint.json and returns each gate as a
-// normalized space-joined command. Array gates join their arguments; string
-// gates are tokenized like a shell command.
-func blueprintGates(cwd string) []string {
-	if strings.TrimSpace(cwd) == "" {
-		return nil
+func blueprintGates(root string) ([]string, verificationScopes) {
+	if root == "" {
+		return nil, nil
 	}
-	f, err := os.Open(filepath.Join(cwd, "blueprint.json"))
+	f, err := openNonBlockNoFollow(filepath.Join(root, "blueprint.json"))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, nil
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxReceiptBytes))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var doc struct {
-		Gates map[string]any `json:"gates"`
+		Gates  map[string]any  `json:"gates"`
+		Scopes json.RawMessage `json:"verification_scopes"`
 	}
 	if json.Unmarshal(data, &doc) != nil {
-		return nil
+		if strings.Contains(string(data), `"verification_scopes"`) {
+			return nil, verificationScopes{}
+		}
+		return nil, nil
+	}
+	if doc.Scopes != nil {
+		return nil, parseScopes(doc.Scopes, doc.Gates)
 	}
 	var gates []string
 	for _, g := range doc.Gates {
@@ -430,7 +489,7 @@ func blueprintGates(cwd string) []string {
 		}
 	}
 	sort.Strings(gates)
-	return gates
+	return gates, nil
 }
 
 // shellOptions is the errexit and pipefail state at one point of a command.
@@ -438,50 +497,77 @@ type shellOptions struct {
 	errexit, pipefail bool
 }
 
-// runsVerification reports whether the command's exit status is the exit
-// status of a recognized verification command that really ran. The check
+type verificationRun struct {
+	tokens       []string
+	command, dir string
+	unresolved   bool
+}
+
+// verificationRuns collects checks whose success the shell proves. The check
 // must not be backgrounded and must not follow `||`. Only `&&` may follow
 // it, plus pipes under `set -o pipefail` and `;` or newlines under `set -e`.
 // Shell options are tracked in order, so `set +e` and `set +o pipefail`
 // undo earlier settings. Under `set -e`, a gate inside an && list does not
 // count when a `;` follows the list: errexit ignores failures there.
-func runsVerification(command string, gates []string, depth int) bool {
+func verificationRuns(command string, gates []string, depth int, root, cwd string) []verificationRun {
 	if depth > 4 {
-		return false
+		return nil
 	}
 	segs := splitShellSegmentsDetailed(command)
-	var opts shellOptions
+	var opts, chain shellOptions
+	var runs []verificationRun
+	unresolved := false
 	for i, seg := range segs {
+		if i == 0 || !slices.Contains([]string{"&&", "|", "|&"}, segs[i-1].sep) {
+			chain = opts
+		}
+		conditional := seg.orRHS
 		tokens := stripLeadingEnvAndWrappers(tokenizeShell(seg.text))
 		if len(tokens) == 0 {
 			continue
 		}
-		if tokens[0] == "set" {
-			if !seg.subshell {
-				opts = applyShellSet(opts, tokens[1:])
+		if tokens[0] == "cd" || tokens[0] == "pushd" || tokens[0] == "popd" {
+			if conditional || unresolved || tokens[0] != "cd" || len(tokens) != 2 || seg.sep != "&&" || seg.subshell || seg.background || !simpleArg.MatchString(tokens[1]) || tokens[1] == "-" {
+				unresolved = true
+				continue
+			}
+			target := tokens[1]
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(cwd, target)
+			}
+			next, err := filepath.EvalSymlinks(target)
+			info, statErr := os.Stat(next)
+			if err != nil || statErr != nil || !info.IsDir() || canonicalRepoRoot(next) != root {
+				unresolved = true
+			} else {
+				cwd = next
 			}
 			continue
 		}
-		prevSep := ""
-		if i > 0 {
-			prevSep = segs[i-1].sep
+		if tokens[0] == "set" {
+			opts = segmentOptions(opts, seg, tokens[1:])
+			// A later stage in this && chain runs only if this set ran.
+			// Outside the chain, a skipped set proves nothing.
+			local := seg
+			local.andRHS = false
+			chain = segmentOptions(chain, local, tokens[1:])
+			continue
 		}
 		// A gate inside a ( ... ) subshell is not credited: the subshell
 		// can reset errexit and mask the gate's failure.
-		if seg.background || seg.subshell || prevSep == "||" {
+		if seg.background || seg.subshell || conditional || !statusPropagates(segs[i:], chain, seg.andRHS) {
 			continue
 		}
-		isGate := isVerificationCommand(tokens, gates)
-		if !isGate {
-			if inner, ok := nestedShellScript(tokens); ok {
-				isGate = runsVerification(inner, gates, depth+1)
+		if isVerificationCommand(tokens, gates) {
+			runs = append(runs, verificationRun{tokens, strings.TrimSpace(seg.text), displayPath(cwd, root), unresolved})
+		} else if inner, ok := nestedShellScript(tokens); ok {
+			for _, nested := range verificationRuns(inner, gates, depth+1, root, cwd) {
+				nested.unresolved = nested.unresolved || unresolved
+				runs = append(runs, nested)
 			}
 		}
-		if isGate && statusPropagates(segs[i:], opts, prevSep == "&&") {
-			return true
-		}
 	}
-	return false
+	return runs
 }
 
 // statusPropagates walks the gate segment and the segments after it. It
@@ -492,9 +578,9 @@ func statusPropagates(rest []shellSegment, opts shellOptions, inAndList bool) bo
 		if seg.background {
 			return false
 		}
-		if k > 0 && !seg.subshell {
+		if k > 0 {
 			if tokens := stripLeadingEnvAndWrappers(tokenizeShell(seg.text)); len(tokens) > 0 && tokens[0] == "set" {
-				opts = applyShellSet(opts, tokens[1:])
+				opts = segmentOptions(opts, seg, tokens[1:])
 			}
 		}
 		switch seg.sep {
@@ -510,7 +596,7 @@ func statusPropagates(rest []shellSegment, opts shellOptions, inAndList bool) bo
 			// command could mask a skipped or failed gate. Otherwise a
 			// failure stops the shell here, so later commands cannot
 			// mask it.
-			if !opts.errexit || inAndList {
+			if !opts.errexit || inAndList || seg.noErrexit {
 				return false
 			}
 			return true
@@ -519,6 +605,20 @@ func statusPropagates(rest []shellSegment, opts shellOptions, inAndList bool) bo
 		}
 	}
 	return true
+}
+
+func segmentOptions(opts shellOptions, seg shellSegment, args []string) shellOptions {
+	if seg.subshell || seg.background {
+		return opts
+	}
+	next := applyShellSet(opts, args)
+	if seg.orRHS || seg.andRHS || seg.pipeline {
+		// A possibly skipped set cannot prove an option is on, but it
+		// might turn one off.
+		next.errexit = next.errexit && opts.errexit
+		next.pipefail = next.pipefail && opts.pipefail
+	}
+	return next
 }
 
 // applyShellSet applies one `set` command's arguments to opts in order.

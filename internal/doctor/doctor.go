@@ -141,6 +141,7 @@ func FormatText(w io.Writer, rep Report) {
 	b := brand.Current()
 	fmt.Fprintf(w, "%s doctor (%d warning(s))\n", b.CLI, rep.Warnings)
 	fmt.Fprintln(w, "  Configuration and file checks only. Host loading and live enforcement not verified.")
+	fmt.Fprintln(w, "  Check runtime activation after restart in the host's hooks or plugin status.")
 	for _, c := range rep.Checks {
 		tag := strings.ToUpper(c.Status)
 		fmt.Fprintf(w, "  [%-4s] %-18s %s\n", tag, c.Name, c.Detail)
@@ -189,6 +190,12 @@ func checkJSONHookConfig(add func(string, string, string), name, path string, b 
 		return
 	}
 	var missing []string
+	if name == "claude-hooks" {
+		events, _ := doc["hooks"].(map[string]any)
+		if hasReceiptHandler(events["PostToolUse"], b) && !hasReceiptHandler(events["PostToolUseFailure"], b) {
+			add("claude-receipts", "warn", "missing PostToolUseFailure for Bash; a failed check may look verified. Preview the upgrade with `"+b.CLI+" init --harness claude --dry-run` using your current mode.")
+		}
+	}
 	var relative []string
 	for _, cmd := range brandCmds {
 		exe, _ := brand.ParseCommandHead(cmd)
@@ -344,6 +351,23 @@ func checkOpenCodeConfig(add func(string, string, string), homeDir, path string,
 
 func openCodeHint(b brand.Meta) string {
 	return "optional: `" + b.CLI + " init --dry-run --harness opencode --opencode-package /absolute/path/to/packages/" + b.OpenCodePackage + "`"
+}
+
+func hasReceiptHandler(event any, b brand.Meta) bool {
+	groups, _ := event.([]any)
+	for _, g := range groups {
+		group, _ := g.(map[string]any)
+		matcher, _ := group["matcher"].(string)
+		if matcher != "" && matcher != "*" && !strings.Contains("|"+matcher+"|", "|Bash|") {
+			continue
+		}
+		for _, cmd := range collectHookCommands(group["hooks"]) {
+			if brand.IsManagedHookCommand(cmd, b) && strings.Contains(cmd, "--mode post-tool-use") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func collectHookCommands(v any) []string {

@@ -5,6 +5,14 @@ import { inspectShellCommand } from './megapowers-enforce.mjs';
 import { BRAND_NAME } from './brand.mjs';
 import { inspectSessionGuards } from './shell-guards.mjs';
 
+test('eval of one quoted argument has the same guards as the direct command', () => {
+  for (const cmd of ['git commit --no-verify -m x', 'sleep 10', 'git push --force origin main', 'git status', 'echo sleep 10']) {
+    for (const quote of ["'", '"']) {
+      assert.equal(inspectShellCommand(`eval ${quote}${cmd}${quote}`).blocked, inspectShellCommand(cmd).blocked, cmd);
+    }
+  }
+});
+
 // Cases mirror extras/enforcement/cmd/megapowers-enforce/shell_guards_test.go.
 const bypassCases = [
   ['commit --no-verify', 'git commit --no-verify -m fix', true],

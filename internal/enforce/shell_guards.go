@@ -32,10 +32,18 @@ var (
 // group, ends with a single `&`. subshell is true when the segment is inside
 // a `( ... )` subshell group whose `set` options do not affect the outer shell.
 type shellSegment struct {
+	shellContext
 	text       string
 	sep        string
 	background bool
 	subshell   bool
+	noErrexit  bool
+}
+
+// A list operator guards a whole pipeline, including every command in a
+// grouped stage. Inner list operators must not change the outer context.
+type shellContext struct {
+	orRHS, andRHS, pipeline bool
 }
 
 func inspectSessionGuards(command string) string {
@@ -225,7 +233,9 @@ func splitShellSegmentsDetailed(s string) []shellSegment {
 	type group struct {
 		start int
 		close byte
+		ctx   shellContext
 	}
+	var ctx shellContext
 	var open []group
 	var closed []group // closed groups waiting for their operator
 	inSubshell := func() bool {
@@ -237,17 +247,28 @@ func splitShellSegmentsDetailed(s string) []shellSegment {
 		return false
 	}
 	flush := func(sep string) {
-		if strings.TrimSpace(cur.String()) != "" {
-			segs = append(segs, shellSegment{text: cur.String(), sep: sep, background: sep == "&", subshell: inSubshell()})
+		hasCommand := strings.TrimSpace(cur.String()) != ""
+		if hasCommand {
+			segs = append(segs, shellSegment{shellContext: ctx, text: cur.String(), sep: sep, background: sep == "&", subshell: inSubshell()})
 		}
 		cur.Reset()
-		if sep == "" || sep == ")" {
+		if sep == "" || sep == ")" || (!hasCommand && len(closed) == 0) {
 			return
+		}
+		pipe := sep == "|" || sep == "|&"
+		if pipe && hasCommand {
+			segs[len(segs)-1].pipeline = true
 		}
 		for _, g := range closed {
 			for k := g.start; k < len(segs); k++ {
 				if sep == "&" {
 					segs[k].background = true
+				}
+				if pipe {
+					segs[k].pipeline = true
+				}
+				if pipe || sep == "&&" || sep == "||" {
+					segs[k].noErrexit = true
 				}
 			}
 			if len(segs) > g.start && segs[len(segs)-1].sep == ")" {
@@ -255,6 +276,16 @@ func splitShellSegmentsDetailed(s string) []shellSegment {
 			}
 		}
 		closed = nil
+		if pipe {
+			ctx.pipeline = true
+			return
+		}
+		ctx = shellContext{}
+		if len(open) > 0 {
+			ctx = open[len(open)-1].ctx
+		}
+		ctx.orRHS = ctx.orRHS || sep == "||"
+		ctx.andRHS = ctx.andRHS || sep == "&&"
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -289,21 +320,27 @@ func splitShellSegmentsDetailed(s string) []shellSegment {
 			cur.WriteByte(c)
 		case c == '(' && atStart:
 			flush("")
-			open = append(open, group{start: len(segs), close: ')'})
+			open = append(open, group{start: len(segs), close: ')', ctx: ctx})
 		case c == '{' && atStart && (i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '\t' || s[i+1] == '\n'):
 			flush("")
-			open = append(open, group{start: len(segs), close: '}'})
+			open = append(open, group{start: len(segs), close: '}', ctx: ctx})
 		case len(open) > 0 && atStart && c == open[len(open)-1].close:
 			g := open[len(open)-1]
 			open = open[:len(open)-1]
-			if len(segs) > g.start && segs[len(segs)-1].sep == "" {
-				segs[len(segs)-1].sep = ")"
+			ctx = g.ctx
+			if len(segs) > g.start {
+				// The final list terminator belongs to the group syntax.
+				last := &segs[len(segs)-1]
+				if last.sep == "" || last.sep == ";" || last.sep == "\n" {
+					last.sep = ")"
+				}
 			}
 			closed = append(closed, g)
 		case c == ')' && len(open) > 0 && open[len(open)-1].close == ')':
 			flush(")")
 			g := open[len(open)-1]
 			open = open[:len(open)-1]
+			ctx = g.ctx
 			closed = append(closed, g)
 		case c == '(':
 			substDepth++

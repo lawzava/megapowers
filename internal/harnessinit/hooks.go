@@ -26,6 +26,7 @@ func hookPlan(host string) (string, string, []hook) {
 			{"PreToolUse", "Bash", "pre-tool-use"},
 			{"PreToolUse", "Edit|Write|MultiEdit", "bar-guard"},
 			{"PostToolUse", "Edit|Write|MultiEdit|NotebookEdit|Bash", "post-tool-use"},
+			{"PostToolUseFailure", "Bash", "post-tool-use"},
 			{"Stop", "", "stop"},
 			{"PostCompact", "", "post-compact"},
 		}

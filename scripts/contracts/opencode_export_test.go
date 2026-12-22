@@ -503,7 +503,7 @@ func TestSessionMineOpenCodeDedupeScopeAndRange(t *testing.T) {
 	root := repoRoot(t)
 	exportTool := buildOpenCodeExporter(t, root)
 	tool := buildOpenCodeMine(t, root)
-	for _, scenario := range []string{"slug collision", "no in-range OpenCode messages"} {
+	for _, scenario := range []string{"slug collision", "no in-range OpenCode messages", "in-range tool and user", "cohort only"} {
 		t.Run(scenario, func(t *testing.T) {
 			workspace := "/work/a-b"
 			info := openCodeInfo("ses_linked", workspace, "")
@@ -511,15 +511,25 @@ func TestSessionMineOpenCodeDedupeScopeAndRange(t *testing.T) {
 			assistant["model"] = map[string]any{"providerID": "claude-agent"}
 			assistant["content"].([]map[string]any)[0]["native"] = map[string]any{"sessionID": "claude-linked"}
 			cwd := workspace
-			want := 1
-			if scenario == "slug collision" {
+			want, dedupe := 1, 0
+			msgs := []map[string]any{assistant}
+			switch scenario {
+			case "slug collision":
 				cwd = "/work/a/b"
-			} else {
+			case "no in-range OpenCode messages":
 				assistant["time"] = map[string]any{"created": 1767225600000}
+			default:
+				assistant["content"] = []map[string]any{{"type": "tool", "name": "edit", "native": map[string]string{"sessionID": "claude-linked"}}}
+				if scenario == "in-range tool and user" {
+					msgs = append([]map[string]any{openCodeMessage("user", "Did you test this?")}, msgs...)
+					dedupe = 1
+				} else {
+					want = 2
+				}
 			}
 			command, fixture := fakeSessionMineOpenCode(t, map[string][]string{
 				"/api/session?limit=100&order=desc":           {openCodeJSON(map[string]any{"data": []any{info}, "cursor": map[string]any{}})},
-				"/api/experimental/session/ses_linked/export": {openCodeExport(info, assistant)},
+				"/api/experimental/session/ses_linked/export": {openCodeExport(info, msgs...)},
 			})
 			claudeRoot := t.TempDir()
 			var record map[string]any
@@ -534,7 +544,7 @@ func TestSessionMineOpenCodeDedupeScopeAndRange(t *testing.T) {
 					Sessions int `json:"sessions_scanned"`
 				} `json:"by_source"`
 			}
-			if json.Unmarshal([]byte(output), &report) != nil || report.Sessions != want || report.Dedupe != 0 {
+			if json.Unmarshal([]byte(output), &report) != nil || report.Sessions != want || report.Dedupe != dedupe {
 				t.Fatalf("scope/range dedupe: %s\n%s", output, stderr)
 			}
 			if scenario == "no in-range OpenCode messages" && (report.BySource["claude"].Sessions != 1 || report.BySource["opencode"].Sessions != 0) {

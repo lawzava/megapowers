@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -36,6 +37,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lawzava/megapowers/evals/studies/outcomes"
 	"github.com/lawzava/megapowers/internal/strictjson"
 )
 
@@ -565,6 +567,11 @@ type publishManifest struct {
 }
 
 func main() {
+	var adaptive bool
+	var currentDir, adaptiveDir string
+	flag.BoolVar(&adaptive, "adaptive", false, "use the verified pilot case's reduced OpenCode catalog")
+	flag.StringVar(&currentDir, "compare-pilot", "", "offline pilot comparison: current run directory")
+	flag.StringVar(&adaptiveDir, "adaptive-out", "", "adaptive run directory for --compare-pilot")
 	var selftest, validate, run, hashPlugin, credentialed, resume, judge, rescore bool
 	var allowUnsandboxedPackActors bool
 	var casesPath, gatesPath, harness, model, effort, out, repo, broker, brokerPin, opencodeProbe, packFlag, packRevision, judgeModelOverride string
@@ -599,11 +606,20 @@ func main() {
 	flag.StringVar(&packRevision, "skill-pack-revision", "", "required full pinned commit SHA for --skill-pack")
 	flag.BoolVar(&allowUnsandboxedPackActors, "allow-unsandboxed-pack-actors", false, "acknowledge that pack actors can execute downloaded code and write the live checkout; not a sandbox")
 	flag.Parse()
-	if run && packFlag != "" && !allowUnsandboxedPackActors {
+	if adaptive && (packFlag != "" || packRevision != "" || !(validate || run && harness == "opencode")) {
+		fatal(errors.New("--adaptive requires --validate-config or --run --harness opencode, without a custom pack"))
+	}
+	if currentDir != "" && (packFlag != "" || credentialed || opencodeProbe != "") {
+		fatal(errors.New("--compare-pilot is offline and derives the pack from the selected case"))
+	}
+	if (currentDir == "") != (adaptiveDir == "") {
+		fatal(errors.New("--compare-pilot and --adaptive-out require both directories"))
+	}
+	if run && (packFlag != "" || adaptive) && !allowUnsandboxedPackActors {
 		fatal(errors.New("unsandboxed pack actors can execute downloaded code and write the pack checkout; resolve the no-execution boundary before explicitly acknowledging with --allow-unsandboxed-pack-actors"))
 	}
-	if allowUnsandboxedPackActors && (!run || harness != "opencode" || packFlag == "") {
-		fatal(errors.New("unsandboxed pack actors acknowledgement applies only to --run --harness opencode --skill-pack"))
+	if allowUnsandboxedPackActors && (!run || harness != "opencode" || packFlag == "" && !adaptive) {
+		fatal(errors.New("unsandboxed pack actors acknowledgement applies only to --run --harness opencode with a pack"))
 	}
 	if (packFlag != "" || packRevision != "") && !((run && harness == "opencode") || validate) {
 		fatal(errors.New("--skill-pack is supported only with --run --harness opencode or --validate-config"))
@@ -621,13 +637,13 @@ func main() {
 	if opencodeProbe != "" {
 		modes++
 	}
-	for _, enabled := range []bool{selftest, validate, run, hashPlugin, judge, rescore} {
+	for _, enabled := range []bool{selftest, validate, run, hashPlugin, judge, rescore, currentDir != ""} {
 		if enabled {
 			modes++
 		}
 	}
 	if modes != 1 {
-		fatal(errors.New("choose exactly one of --selftest, --validate-config, --hash-plugin, --opencode-probe, --judge, --rescore, or --run"))
+		fatal(errors.New("choose exactly one of --selftest, --validate-config, --hash-plugin, --opencode-probe, --judge, --rescore, --compare-pilot, or --run"))
 	}
 	if selftest {
 		if err := runSelftest(); err != nil {
@@ -667,13 +683,19 @@ func main() {
 		}
 		return
 	}
+	if adaptive || currentDir != "" {
+		if casesPath != "" {
+			fatal(errors.New("omit --cases for --adaptive or --compare-pilot"))
+		}
+		casesPath = filepath.Join(root, "evals", "studies", "installed-ab", "pilot.json")
+	}
 	if casesPath == "" {
 		casesPath = filepath.Join(root, "evals", "studies", "installed-ab", "cases.json")
 	}
 	if gatesPath == "" {
 		gatesPath = filepath.Join(root, "evals", "studies", "installed-ab", "gates.json")
 	}
-	if run {
+	if run || currentDir != "" {
 		if err := verifyStudyConfiguration(root, casesPath, gatesPath); err != nil {
 			fatal(err)
 		}
@@ -685,6 +707,28 @@ func main() {
 	cases, err = filterCases(cases, caseIDs)
 	if err != nil {
 		fatal(err)
+	}
+	if adaptive || currentDir != "" {
+		if len(cases.Cases) != 1 {
+			fatal(errors.New("select exactly one pilot --case"))
+		}
+		if !run {
+			err := withAdaptivePack(root, cases, func(p *skillPack) error {
+				if validate {
+					fmt.Printf("pilot catalog %s: %v\n", p.Hash, p.Identity.Skills)
+					return nil
+				}
+				blocks, err := comparePilot(root, cases, gates, currentDir, adaptiveDir, p)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(blocks)
+			})
+			if err != nil {
+				fatal(err)
+			}
+			return
+		}
 	}
 	if validate {
 		fmt.Printf("installed-ab config: %d cases valid\n", len(cases.Cases))
@@ -778,7 +822,17 @@ func main() {
 	opts := runOptions{Harness: harness, Model: model, Effort: effort, Repo: root, Out: out, Timestamp: time.Now().UTC(), Resume: resume, Broker: broker, BrokerHash: brokerHash, PairedRuns: pairedRuns, ActorTimeout: actorTimeout, SkillPack: pack}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if _, _, err := executeStudy(ctx, cases, gates, opts, subject); err != nil {
+	execute := func(pack *skillPack) error {
+		opts.SkillPack = pack
+		_, _, err := executeStudy(ctx, cases, gates, opts, subject)
+		return err
+	}
+	if adaptive {
+		err = withAdaptivePack(root, cases, execute)
+	} else {
+		err = execute(pack)
+	}
+	if err != nil {
 		fatal(err)
 	}
 	fmt.Printf("behavioral rows written to %s; score separately with evals/score.go --strict\n", filepath.Join(out, "publish"))
@@ -1378,8 +1432,11 @@ func loadResumeCheckpoint(out string, schedule []scheduledArm, expected publishM
 	if envelope.SchemaVersion != "1" || envelope.Digest != checkpointDigest(envelope.Manifest, envelope.Rows) {
 		return checkpoint, errors.New("resume checkpoint integrity check failed")
 	}
-	priorManifest := envelope.Manifest
-	priorRows := envelope.Rows
+	return validateStudyPrefix(envelope.Manifest, envelope.Rows, schedule, expected, revision, privateRoot, opts)
+}
+
+func validateStudyPrefix(priorManifest publishManifest, priorRows []resultRow, schedule []scheduledArm, expected publishManifest, revision, privateRoot string, opts runOptions) (resumeCheckpoint, error) {
+	checkpoint := resumeCheckpoint{Completed: make(map[string]bool)}
 	if err := manifestIdentityMismatch(priorManifest, expected); err != nil {
 		return checkpoint, err
 	}
@@ -1501,6 +1558,16 @@ func loadResumeCheckpoint(out string, schedule []scheduledArm, expected publishM
 }
 
 func executeStudy(ctx context.Context, cases casesFile, gates gatesFile, opts runOptions, subject actor) ([]resultRow, publishManifest, error) {
+	pilot := false
+	for _, c := range cases.Cases {
+		pilot = pilot || outcomes.Skills(c.ID) != nil
+	}
+	if pilot && (len(cases.Cases) != 1 || opts.Harness != "opencode") {
+		return nil, publishManifest{}, errors.New("collect one OpenCode pilot case at a time")
+	}
+	if pilot && opts.Resume {
+		return nil, publishManifest{}, errors.New("pilot collection does not allow resume")
+	}
 	parent := opts.TempRoot
 	if parent == "" {
 		parent = os.Getenv("TMPDIR")
@@ -1550,7 +1617,9 @@ func executeStudy(ctx context.Context, cases casesFile, gates gatesFile, opts ru
 			return nil, publishManifest{}, err
 		}
 		if opts.Harness == "opencode" {
-			actorPluginRoot = filepath.Join(opts.Repo, "plugins", "megapowers")
+			if !pilot {
+				actorPluginRoot = filepath.Join(opts.Repo, "plugins", "megapowers")
+			}
 			subject = pluginBoundActor{Root: actorPluginRoot, Hash: pluginHash, Subject: subject}
 		}
 	}
@@ -1625,6 +1694,9 @@ func executeStudy(ctx context.Context, cases casesFile, gates gatesFile, opts ru
 		if opts.SkillPack != nil && scheduled.Arm == "treatment" {
 			request.PluginRoot = ""
 			request.SkillsDir, request.SkillNames, request.PackName = opts.SkillPack.Dir, append([]string(nil), packIdentity.Skills...), packIdentity.Name
+		} else if pilot && scheduled.Arm == "treatment" {
+			request.PluginRoot = ""
+			request.SkillsDir, request.SkillNames, request.PackName = filepath.Join(actorPluginRoot, "skills"), append([]string(nil), publicMegapowersSkillNames[:]...), "megapowers"
 		}
 		actorCtx, cancelActor := context.WithTimeout(ctx, actorTimeout)
 		result, actorErr := subject.Run(actorCtx, request)
@@ -1714,6 +1786,226 @@ func executeStudy(ctx context.Context, cases casesFile, gates gatesFile, opts ru
 }
 
 func emptyControlPluginHash() string { return hashBytes(nil) }
+
+// Keep the full installation untouched. Each subtree must match HEAD before
+// and after staging, then use the same inventory and binding checks as packs.
+func adaptivePack(repo string, cases casesFile, root string) (*skillPack, error) {
+	if len(cases.Cases) != 1 {
+		return nil, errors.New("adaptive pilot requires one case")
+	}
+	names := outcomes.Skills(cases.Cases[0].ID)
+	if len(names) == 0 {
+		return nil, errors.New("unknown pilot case")
+	}
+	if _, err := verifiedPluginHash(repo); err != nil {
+		return nil, err
+	}
+	revision := gitOutput(repo, "rev-parse", "HEAD")
+	dir := filepath.Join(root, "catalog")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		path := "plugins/megapowers/skills/" + name
+		hash, err := verifiedTreeHash(repo, path)
+		if err != nil {
+			return nil, err
+		}
+		if err := stagePortablePluginTree(filepath.Join(repo, path), filepath.Join(dir, name), hash); err != nil {
+			return nil, err
+		}
+	}
+	found, err := skillPackNames(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Equal(found, names) || !packRevisionPattern.MatchString(revision) || gitOutput(repo, "rev-parse", "HEAD") != revision {
+		return nil, errors.New("adaptive pack inventory or revision mismatch")
+	}
+	hash, err := hashPortablePluginTree(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &skillPack{Dir: dir, Hash: hash, Identity: skillPackIdentity{
+		Name: "megapowers-adaptive", SourceURL: "https://github.com/lawzava/megapowers",
+		Revision: revision, Skills: names,
+	}}, nil
+}
+
+func withAdaptivePack(repo string, cases casesFile, use func(*skillPack) error) error {
+	root, err := os.MkdirTemp("", "outcome-pilot-")
+	if err != nil {
+		return err
+	}
+	defer removePrivateTree(root)
+	pack, err := adaptivePack(repo, cases, root)
+	if err != nil {
+		return err
+	}
+	return use(pack)
+}
+
+type pilotObservation struct {
+	outcomes.Observation
+	Started  string   `json:"study_started"`
+	Attempts int      `json:"inventory_attempts"`
+	Omitted  []string `json:"inventory_omissions,omitempty"`
+}
+
+type pilotBlock struct {
+	Case            string           `json:"case"`
+	Block           string           `json:"block"`
+	Harness         harnessIdentity  `json:"harness"`
+	Revision        string           `json:"revision"`
+	CurrentHash     string           `json:"current_hash"`
+	AdaptiveHash    string           `json:"adaptive_hash"`
+	AdaptiveSkills  []string         `json:"adaptive_skills"`
+	CurrentControl  pilotObservation `json:"no_pack_current_pair"`
+	Current         pilotObservation `json:"current"`
+	AdaptiveControl pilotObservation `json:"no_pack_adaptive_pair"`
+	Adaptive        pilotObservation `json:"adaptive"`
+}
+
+// comparePilot reads public results only. Bind both complete schedules to
+// this checkout and reuse the resume validator, including strict scoring.
+func comparePilot(repo string, cases casesFile, gates gatesFile, currentDir, adaptiveDir string, pack *skillPack) ([]pilotBlock, error) {
+	currentHash, err := verifiedPluginHash(repo)
+	if err != nil {
+		return nil, err
+	}
+	catalogHash, gatesHash, err := configurationHashes(cases, gates)
+	if err != nil {
+		return nil, err
+	}
+	temp, err := os.MkdirTemp("", "compare-pilot-")
+	if err != nil {
+		return nil, err
+	}
+	defer removePrivateTree(temp)
+	var blocks []pilotBlock
+	var expected publishManifest
+	var firstTime time.Time
+	for lane, dir := range []string{currentDir, adaptiveDir} {
+		var manifest publishManifest
+		if err := decodeStrict(filepath.Join(dir, "publish", "manifest.json"), &manifest); err != nil {
+			return nil, err
+		}
+		if lane == 0 {
+			if manifest.PairedRuns < 1 || manifest.PairedRuns > 1000 || !sha256Pattern.MatchString(manifest.BrokerHash) {
+				return nil, errors.New("invalid pilot count or broker hash")
+			}
+			effort, err := resolveOpenCodeModelEffort(manifest.Model, manifest.Effort)
+			if err != nil {
+				return nil, err
+			}
+			expected = publishManifest{
+				SchemaVersion: "2", Study: "installed-plugin-ab", Evidence: evidenceLabel(false),
+				Harness: "opencode", Model: manifest.Model, Effort: effort,
+				Environment: runEnvironment{OS: runtime.GOOS, Arch: runtime.GOARCH, Locale: portableIdentifier(locale())},
+				PairedRuns:  manifest.PairedRuns, BrokerHash: manifest.BrokerHash,
+				CaseCatalogHash: catalogHash, GatesHash: gatesHash,
+				TreatmentPluginHash: currentHash, EmptyControlPluginHash: emptyControlPluginHash(),
+			}
+			blocks = make([]pilotBlock, manifest.PairedRuns)
+		} else {
+			expected.SkillPack = &pack.Identity
+			expected.TreatmentPluginHash = pack.Hash
+		}
+		schedule := scheduledArms(cases, expected.PairedRuns, expected.TreatmentPluginHash, expected.EmptyControlPluginHash)
+		expected.ScheduleHash = hashSchedule(schedule)
+		data, err := os.ReadFile(filepath.Join(dir, "publish", "results.jsonl"))
+		if err != nil {
+			return nil, err
+		}
+		var rows []resultRow
+		for _, line := range bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n")) {
+			var row resultRow
+			if err := strictjson.Decode(line, &row); err != nil {
+				return nil, err
+			}
+			payload, _ := json.Marshal(evidenceManifestFor(row))
+			if row.Status != "completed" || !rowEvidenceArtifactsValid(row) || hashBytes(payload) != row.Artifacts["manifest"] {
+				return nil, errors.New("incomplete or inconsistent pilot evidence")
+			}
+			rows = append(rows, row)
+		}
+		if len(rows) != len(schedule) {
+			return nil, errors.New("incomplete pilot schedule")
+		}
+		opts := runOptions{Repo: repo, Harness: "opencode", Model: expected.Model, Effort: expected.Effort}
+		valid, err := validateStudyPrefix(manifest, rows, schedule, expected, pack.Identity.Revision, temp, opts)
+		if err != nil {
+			return nil, err
+		}
+		if lane == 0 {
+			firstTime = valid.Timestamp
+		} else if valid.Timestamp.Equal(firstTime) {
+			return nil, errors.New("duplicate pilot run identity")
+		}
+		for i, row := range rows {
+			meta := manifest.Arms[i].OpenCode
+			var names []string
+			if expected.SkillPack != nil {
+				names = expected.SkillPack.Skills
+			}
+			want := openCodePreflightWant(row.Arm, names...)
+			if meta == nil || meta.Skills == nil || meta.Instructions == nil || len(meta.Instructions) != 0 ||
+				meta.PreflightAttempts < 1 || meta.PreflightAttempts > openCodePreflightAttempts ||
+				len(meta.PreflightOmitted) > 0 && meta.PreflightAttempts != openCodePreflightAttempts ||
+				meta.ActivationValidation != "native-tool-events" || row.Metrics["skill_activation_telemetry_validated"] != 1 ||
+				!sameStringSet(append(slices.Clone(meta.Skills), meta.PreflightOmitted...), want) {
+				return nil, errors.New("pilot inventory or activation telemetry mismatch")
+			}
+			measured, err := outcomes.Measure(row.Metrics, row.DurationMS)
+			if err != nil {
+				return nil, err
+			}
+			o := pilotObservation{measured, row.Timestamp, meta.PreflightAttempts, meta.PreflightOmitted}
+			cost := meta.TaskUsage.Cost
+			spawned, ok := row.Metrics["pilot_spawn_attempt"]
+			if !ok || (spawned != 0 && spawned != 1) || (row.Metrics["agent_spawn_count"] > 0 && spawned == 0) {
+				return nil, errors.New("invalid pilot spawn evidence")
+			}
+			if spawned == 1 {
+				cost = nil
+			}
+			if !reflect.DeepEqual(o.Cost, cost) || o.OutcomeSuccess != (row.Verdict == "pass") ||
+				row.Metrics["complete_trace"] != 1 || row.Metrics["duration_ms_known"] != boolMetric(row.DurationMS > 0) {
+				return nil, errors.New("pilot telemetry or verdict mismatch")
+			}
+			for _, name := range publicMegapowersSkillNames {
+				if _, ok := row.Metrics["activated."+name]; !ok {
+					return nil, errors.New("missing activation column")
+				}
+			}
+			for _, name := range o.Activated {
+				if !isPublicMegapowersSkill(name) || !slices.Contains(want, name) {
+					return nil, errors.New("activation outside pilot catalog")
+				}
+			}
+			block := &blocks[i/2]
+			if lane == 0 {
+				block.Case, block.Block, block.Harness = row.CaseID, row.BlockID, row.Harness
+				block.Revision, block.CurrentHash, block.AdaptiveHash, block.AdaptiveSkills = pack.Identity.Revision, currentHash, pack.Hash, pack.Identity.Skills
+				if row.Arm == "control" {
+					block.CurrentControl = o
+				} else {
+					block.Current = o
+				}
+			} else {
+				if block.Harness != row.Harness {
+					return nil, errors.New("pilot harness mismatch")
+				}
+				if row.Arm == "control" {
+					block.AdaptiveControl = o
+				} else {
+					block.Adaptive = o
+				}
+			}
+		}
+	}
+	return blocks, nil
+}
 
 func hashInventory(names []string) string {
 	canonical := append([]string(nil), names...)
@@ -2224,6 +2516,25 @@ func evaluateCaseEvidence(ctx context.Context, c studyCase, gates gatesFile, arm
 	}
 	metrics["task_success"] = boolMetric(pass)
 	attachEfficiencyMetrics(metrics, result)
+	if outcomes.Skills(c.ID) != nil && result.OpenCode != nil {
+		var activated []string
+		for _, name := range publicMegapowersSkillNames {
+			metrics["activated."+name] = 0
+			if successfulSkillSelection(result.Events, name) {
+				activated = append(activated, name)
+			}
+		}
+		cost := result.OpenCode.TaskUsage.Cost
+		metrics["pilot_spawn_attempt"] = 0
+		for _, event := range result.Events {
+			if event.Kind == "agent_spawn" {
+				metrics["pilot_spawn_attempt"] = 1
+				cost = nil
+				break
+			}
+		}
+		outcomes.Record(metrics, result.Response, activated, cost)
+	}
 	if pass {
 		return metrics, "pass", nil
 	}
@@ -4111,6 +4422,7 @@ func verifyStudyConfiguration(repo, casesPath, gatesPath string) error {
 	expectedCases := []string{
 		filepath.Join(repo, "evals", "studies", "installed-ab", "cases.json"),
 		filepath.Join(repo, "evals", "studies", "installed-ab", "holdout.json"),
+		filepath.Join(repo, "evals", "studies", "installed-ab", "pilot.json"),
 	}
 	expectedGates := filepath.Join(repo, "evals", "studies", "installed-ab", "gates.json")
 	gotCases, err := filepath.Abs(casesPath)
@@ -4129,7 +4441,7 @@ func verifyStudyConfiguration(repo, casesPath, gatesPath string) error {
 		}
 	}
 	if allowedCasePath == "" {
-		return errors.New("real studies require the checkout's committed cases.json or holdout.json")
+		return errors.New("real studies require the checkout's committed cases.json, holdout.json or pilot.json")
 	}
 	if err := verifyRegularFileAtHEAD(repo, allowedCasePath); err != nil {
 		return err
@@ -4514,8 +4826,8 @@ func runOpenCodeProbe(ctx context.Context, repo, model, kind, out string, timeou
 	return actorErr
 }
 
-// The approved OpenCode recipe points at the checkout. Detect drift around
-// every arm instead of claiming its live files are the immutable staged copy.
+// Check each arm for drift. Pilot runs use verified staged copies;
+// standard OpenCode and custom skill-pack runs use their live checkouts.
 type pluginBoundActor struct {
 	Root, Hash string
 	Subject    actor

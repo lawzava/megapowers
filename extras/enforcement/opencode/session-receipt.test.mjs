@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -37,11 +37,294 @@ const stop = (tracker, sessionID, cwd, msg, opts) =>
   evaluateStop({ sessionID, cwd, lastAssistantMessage: msg }, tracker, opts);
 
 test('isCodeFile matches the Go CLI extension set', () => {
+  for (const ext of 'java kt kts css scss html vue svelte cs fs vb rb ex exs groovy scala clj swift mjs cjs mts cts'.split(' ')) {
+    assert.equal(isCodeFile(`src/file.${ext}`), true, ext);
+  }
   for (const p of ['a.go', 'b.TS', 'c.tsx', 'd.js', 'e.jsx', 'f.mjs', 'g.cjs', 'h.py', 'i.rs', 'j.sh', 'k.sql', 'dir/.go']) {
     assert.equal(isCodeFile(p), true, p);
   }
   for (const p of ['README.md', 'x.json', 'Makefile', 'go.mod', 'dir.go/file']) {
     assert.equal(isCodeFile(p), false, p);
+  }
+});
+
+test('local Go tests cover only named packages or recursive package trees', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  for (const path of ['a/a.go', 'a/sub/x.go', 'ab/x.go']) edit(tracker, 's', cwd, path);
+  const run = (cmd) => bash(tracker, 's', cwd, cmd, passingBash);
+  for (const cmd of ['go test ./b', 'timeout 10 go test ./b', 'go test -count=1 ./b', 'go test ./../a']) {
+    assert.equal(run(cmd).verificationFresh, false, cmd);
+    assert.match(stop(tracker, 's', cwd, 'Done.').reason, /a\/a.go/);
+  }
+  assert.deepEqual(run('go test ./a').unverifiedCodeFiles, ['a/sub/x.go', 'ab/x.go']);
+  assert.deepEqual(run('go test ./a/...').unverifiedCodeFiles, ['ab/x.go']);
+  assert.equal(run('go test ./...').verificationFresh, true);
+});
+
+test('Go flag values and changes of directory are not package evidence', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  edit(tracker, 's', cwd, 'a/a.go');
+  for (const cmd of ['go test -run ./... ./b', 'go test ./b -args ./...', 'cd b && go test ./...']) {
+    assert.equal(bash(tracker, 's', cwd, cmd, passingBash).verificationFresh, false, cmd);
+  }
+  assert.equal(tracker.record({ sessionID: 's', tool: 'bash', cwd, args: { command: 'go test ./...', workdir: join(cwd, 'b') }, response: passingBash }).verificationFresh, false);
+});
+
+test('fallback Go receipts must match dirty package paths', () => {
+  const check = (cmd) => evaluateStop({ dirtyCodeFiles: ['a/a.go'], lastAssistantMessage: `Done. Ran \`${cmd}\`: passed.` }).decision;
+  assert.equal(check('go test ./b'), 'block');
+  assert.equal(check('go test ./a'), 'allow');
+  assert.equal(check('go test ./...'), 'allow');
+});
+
+test('conflicting or interrupted output does not prove a pass', () => {
+  for (const response of ['Exit code: 0\nExit code: 1', 'not passed', 'ok\nfailed', 'ok\ninterrupted',
+    { metadata: { exit: 0 }, output: 'Command interrupted' }, { exitCode: 0, stdout: 'FAIL' }]) {
+    assert.equal(bashSucceeded(response), false, JSON.stringify(response));
+  }
+});
+
+test('failed suites remain outstanding across edits, other successes and ambiguous results', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'a/a.go');
+  const run = (cmd, exit) => bash(tracker, 's', cwd, cmd, { metadata: { exit } });
+  assert.equal(run('go test ./a', 0).verificationFresh, true);
+  assert.equal(run('go test ./a', 1).verificationFresh, false);
+  assert.deepEqual(tracker.get('s').unverifiedCodeFiles, ['a/a.go']);
+  run('npm test', 1);
+  edit(tracker, 's', cwd, 'a/a.go');
+  assert.equal(run('go test ./...', 0).verificationFresh, false);
+  const reason = stop(tracker, 's', cwd, 'Done.').reason;
+  assert.match(reason, /npm test/);
+  assert.doesNotMatch(reason, /go test \.\/a/);
+  assert.equal(run('go test ./a', 0).verificationFresh, false);
+  assert.equal(run('npm test', 0).verificationFresh, true);
+  for (const response of [
+    { interrupted: true, exitCode: 0 }, { metadata: { exit: 0, timedOut: true } },
+    { exitCode: 0, metadata: { exit: 1 } }, { output: 'running' }, 'interrupted', undefined,
+  ]) {
+    assert.equal(bash(tracker, 's', cwd, 'npm test', response).verificationFresh, false, JSON.stringify(response));
+    assert.equal(run('npm test', 0).verificationFresh, true);
+  }
+});
+
+test('literal cd and workdir constrain Go coverage and retain failed reruns', (t) => {
+  const cwd = newDirtyRepo(t);
+  mkdirSync(join(cwd, 'b'));
+  for (const args of [{ command: 'cd b && go test ./...' }, { command: 'go test ./...', workdir: 'b' }]) {
+    const tracker = createSessionReceiptTracker();
+    tracker.ensureBaseline('s', cwd);
+    for (const path of ['a/a.go', 'b/b.go']) edit(tracker, 's', cwd, path);
+    const run = (exit) => tracker.record({ sessionID: 's', tool: 'bash', cwd, args, response: { exit } });
+    assert.deepEqual(run(0).unverifiedCodeFiles, ['a/a.go']);
+    assert.equal(bash(tracker, 's', cwd, 'go test ./...', passingBash).verificationFresh, true);
+    assert.equal(run(1).verificationFresh, false);
+    assert.equal(bash(tracker, 's', cwd, 'go test ./a', passingBash).verificationFresh, false);
+    assert.equal(run(0).verificationFresh, true);
+  }
+});
+
+test('incidental cancellation text does not contradict explicit success', () => {
+  for (const output of ['✔ interrupted requests return an error', 'context canceled', '--- PASS: TestCase/interrupted']) {
+    assert.equal(bashSucceeded({ metadata: { exit: 0 }, output }), true, output);
+  }
+});
+
+test('only plain repository-wide go test subsumes ordinary and filtered local failures', (t) => {
+  const cwd = newDirtyRepo(t);
+  for (const [command, cleared] of [
+    ['go test ./a', true], ['go test -run TestX ./a', true], ['go test ./a/...', true],
+    ['go vet ./a', false], ['go test -race ./a', false], ['go test -tags integration ./a', false],
+    ['GOFLAGS=-race go test ./a', false], ['go test ./a && ./custom-check', false],
+  ]) {
+    const tracker = createSessionReceiptTracker();
+    tracker.ensureBaseline('s', cwd);
+    edit(tracker, 's', cwd, 'a/a.go');
+    bash(tracker, 's', cwd, command, { exit: 1 });
+    assert.equal(bash(tracker, 's', cwd, 'go test -run TestOther ./...', passingBash).verificationFresh, false);
+    assert.equal(bash(tracker, 's', cwd, 'go test ./...', passingBash).verificationFresh, cleared, command);
+  }
+});
+
+test('retiring a strict gate retires its failure, but still requires the replacement', (t) => {
+  const cwd = newDirtyRepo(t);
+  const declare = (command) => writeFileSync(join(cwd, 'blueprint.json'),
+    JSON.stringify({ gates: { unit: command }, verification_scopes: { unit: ['.'] } }));
+  declare('make old');
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'a/a.go');
+  bash(tracker, 's', cwd, 'make old', { exit: 1 });
+  declare('make new');
+  assert.equal(tracker.get('s').verificationFresh, false);
+  assert.equal(bash(tracker, 's', cwd, 'make new', passingBash).verificationFresh, true);
+});
+
+test('go vet, separated flag values and successful && lists use package coverage', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  const run = (cmd) => bash(tracker, 's', cwd, cmd, passingBash);
+  edit(tracker, 's', cwd, 'a/a.go');
+  assert.equal(run('go vet ./b').verificationFresh, false);
+  assert.equal(run('go vet ./a').verificationFresh, true);
+  edit(tracker, 's', cwd, 'a/a.go');
+  assert.equal(run('go test -timeout 5m -count 1 -tags integration -run TestX ./a').verificationFresh, true);
+  for (const path of ['a/a.go', 'b/b.go']) edit(tracker, 's', cwd, path);
+  bash(tracker, 's', cwd, 'go test ./b', { exit: 1 });
+  assert.equal(run('go test ./a && go test ./b').verificationFresh, true);
+});
+
+test('subdir sessions resolve physical root for strict scopes, edits, and workdir', (t) => {
+  const root = newDirtyRepo(t);
+  const alias = join(scratchDir(t), 'alias');
+  mkdirSync(join(root, 'a'));
+  symlinkSync(root, alias);
+  writeFileSync(join(root, 'blueprint.json'), JSON.stringify({ gates: { check: 'make check' }, verification_scopes: { check: ['a'] } }));
+  for (const cwd of [join(root, 'a'), join(alias, 'a')]) {
+    const tracker = createSessionReceiptTracker();
+    tracker.ensureBaseline('s', cwd);
+    edit(tracker, 's', cwd, join(cwd, 'x.go'));
+    assert.deepEqual(edit(tracker, 's', cwd, 'x.go').modifiedCodeFiles, ['a/x.go']);
+    assert.equal(bash(tracker, 's', cwd, 'npm test', passingBash).verificationFresh, false);
+    assert.equal(stop(undefined, 's', cwd, 'Done. npm test passed.').decision, 'block');
+    assert.equal(bash(tracker, 's', cwd, 'make check', passingBash).verificationFresh, false);
+    const rootCall = { sessionID: 's', tool: 'bash', cwd, args: { command: 'make check', workdir: '..' } };
+    assert.equal(tracker.record({ ...rootCall, response: passingBash }).verificationFresh, true);
+  }
+});
+
+test('a symlinked root and a physical edit path share Go coverage', (t) => {
+  const root = newDirtyRepo(t);
+  const cwd = join(scratchDir(t), 'alias');
+  symlinkSync(root, cwd);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  assert.deepEqual(edit(tracker, 's', cwd, join(root, 'a/x.go')).modifiedCodeFiles, ['a/x.go']);
+  assert.equal(bash(tracker, 's', cwd, 'go test ./a', passingBash).verificationFresh, true);
+});
+
+test('default subdir checks and prose fallback cover only that subtree', (t) => {
+  const root = newDirtyRepo(t);
+  const cwd = join(root, 'a');
+  mkdirSync(cwd);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'x.go');
+  edit(tracker, 's', cwd, '../legacy.go');
+  assert.deepEqual(bash(tracker, 's', cwd, 'go test ./...', passingBash).unverifiedCodeFiles, ['legacy.go']);
+  assert.equal(stop(undefined, 's', cwd, 'Done. go test ./... passed.').decision, 'block');
+  assert.equal(bash(tracker, 's', cwd, 'cd .. && go test ./...', passingBash).verificationFresh, true);
+});
+
+test('malformed blueprints require explicit strict key and symlinks are ignored', (t) => {
+  const cwd = newDirtyRepo(t);
+  const path = join(cwd, 'blueprint.json');
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'x.go');
+  const run = () => bash(tracker, 's', cwd, 'npm test', passingBash).verificationFresh;
+  writeFileSync(path, '{"gates":');
+  assert.equal(run(), true);
+  writeFileSync(path, '{"verification_scopes":');
+  assert.equal(run(), false);
+  unlinkSync(path);
+  symlinkSync('legacy.go', path);
+  assert.equal(run(), true);
+});
+
+test('Markdown gaps accept a specific inline or list item, not formatted placeholders', () => {
+  const check = (gap) => evaluateStop({ dirtyCodeFiles: ['a.go'], lastAssistantMessage: `Done. ${gap}` }).decision;
+  for (const gap of ['**NOT VERIFIED**: DB tests', '**NOT VERIFIED:** browser checks', '**NOT VERIFIED**:\n- DB tests', 'NOT VERIFIED:\n* DB tests', '**NOT VERIFIED**\n- API checks']) {
+    assert.equal(check(gap), 'allow', gap);
+  }
+  for (const gap of ['**NOT VERIFIED:** none', '**NOT VERIFIED**:\n- none', 'NOT VERIFIED: **n/a**']) {
+    assert.equal(check(gap), 'block', gap);
+  }
+});
+
+test('scoped blueprint requires each matching exact gate after each file edit', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const gates = { unit: ['go', 'test', './a/...'], lint: './lint --all', other: 'npm test' };
+  writeFileSync(join(cwd, 'blueprint.json'), JSON.stringify({ gates, verification_scopes: { unit: ['a'], lint: ['.'] } }));
+  tracker.ensureBaseline('s', cwd);
+  for (const file of ['a/a.go', 'ab/b.go']) edit(tracker, 's', cwd, file);
+  const run = (cmd, exit = 0) => bash(tracker, 's', cwd, cmd, { exitCode: exit });
+  for (const cmd of ['npm test', 'go test ./...', './lint --all extra', 'true && ./lint --all', './lint --all | cat', 'env ./lint --all']) {
+    assert.deepEqual(run(cmd).unverifiedCodeFiles, ['a/a.go', 'ab/b.go'], cmd);
+  }
+  assert.deepEqual(run('./lint --all').unverifiedCodeFiles, ['a/a.go']);
+  assert.match(stop(tracker, 's', cwd, 'Done.').reason, /unit/);
+  assert.equal(run('go test ./a/...').verificationFresh, true);
+  edit(tracker, 's', cwd, 'ab/b.go');
+  assert.equal(run('./lint --all').verificationFresh, true);
+  edit(tracker, 's', cwd, 'a/a.go');
+  assert.equal(run('./lint --all').verificationFresh, false);
+  assert.equal(run('go test ./a/...').verificationFresh, true);
+  assert.equal(run('./lint --all', 1).verificationFresh, false);
+  assert.equal(run('go test ./a/...').verificationFresh, false);
+  assert.equal(run('./lint --all').verificationFresh, true);
+});
+
+test('Stop rechecks a changed gate declaration without another tool call', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  const declare = (command) => writeFileSync(join(cwd, 'blueprint.json'),
+    JSON.stringify({ gates: { unit: [command] }, verification_scopes: { unit: ['.'] } }));
+  declare('check1');
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'a.go');
+  bash(tracker, 's', cwd, 'check1', passingBash);
+  assert.equal(stop(tracker, 's', cwd, 'Done.').decision, 'allow');
+  declare('check2');
+  assert.equal(stop(tracker, 's', cwd, 'Done.').decision, 'block');
+  assert.equal(bashSucceeded('0 passed'), false);
+  assert.equal(bashSucceeded({ exit_code: 0, backgroundTaskId: 'running' }), false);
+});
+
+test('invalid or missing scope mappings never fall back to built-in runners', (t) => {
+  const cwd = newDirtyRepo(t);
+  for (const scopes of [null, [], {}, { ghost: ['.'] }, { test: 'a' }, { test: [] }, { test: ['b'] },
+    ...['', '/a', './a', 'a/', 'a/../b', 'a/*', 'a\\b'].map((path) => ({ test: ['.', path] }))]) {
+    const tracker = createSessionReceiptTracker();
+    writeFileSync(join(cwd, 'blueprint.json'), JSON.stringify({ gates: { test: 'npm test' }, verification_scopes: scopes }));
+    tracker.ensureBaseline('s', cwd);
+    edit(tracker, 's', cwd, 'a/a.go');
+    assert.equal(bash(tracker, 's', cwd, 'npm test', passingBash).verificationFresh, false, JSON.stringify(scopes));
+    assert.match(stop(tracker, 's', cwd, 'Done.').reason, /verification_scopes/);
+  }
+});
+
+test('strict scope diagnostics identify invalid gate names and reject prose fallback', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  writeFileSync(join(cwd, 'blueprint.json'), JSON.stringify({ gates: { test: 'npm test' }, verification_scopes: { typo: ['.'] } }));
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'a.go');
+  assert.match(stop(tracker, 's', cwd, 'Done.').reason, /typo/);
+  assert.equal(stop(undefined, 's', cwd, 'Done. npm test passed.').decision, 'block');
+});
+
+test('only specific NOT VERIFIED gaps excuse a completion claim in either mode', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  edit(tracker, 's', cwd, 'a.go');
+  for (const source of [tracker, undefined]) {
+    for (const gap of ['skipped', 'blocked', '0 skipped', 'NOT VERIFIED', 'NOT VERIFIED: none.',
+      'NOT VERIFIED. Remaining: N/A', 'NOT VERIFIED: <gap>', 'NOT VERIFIED: skipped', 'NOT VERIFIED: blocked',
+      'NOT VERIFIED: <specific gap>', 'NOT VERIFIED: 0 passed, 0 skipped']) {
+      assert.equal(stop(source, 's', cwd, `Done, ${gap}`).decision, 'block', gap);
+    }
+    for (const gap of ['NOT VERIFIED. Remaining: browser checks', 'NOT VERIFIED: npm test failed']) {
+      assert.equal(stop(source, 's', cwd, `Done. ${gap}`).decision, 'allow', gap);
+    }
   }
 });
 
@@ -361,6 +644,17 @@ test('F2: non-git dir -> ensureBaseline -> git init + write main.go -> record ->
   const res = stop(tracker, 's-gitinit', dir, 'Done.');
   assert.equal(res.decision, 'block');
   assert.match(res.reason, /main\.go/);
+});
+
+test('baseline anchors absolute edit paths even without a tool cwd', (t) => {
+  const cwd = newDirtyRepo(t);
+  const tracker = createSessionReceiptTracker();
+  tracker.ensureBaseline('s', cwd);
+  for (const file of [join(cwd, '..', 'scratch.go'), join(cwd, 'api', 'app.go')]) {
+    tracker.record({ sessionID: 's', tool: 'Edit', args: {file_path: file} });
+  }
+  assert.deepEqual(tracker.get('s').modifiedCodeFiles, ['api/app.go']);
+  assert.equal(stop(tracker,'s',cwd,'Done.').decision, 'block');
 });
 
 test('non-string cwd is treated as unknown: record does not throw and still records edits', () => {
