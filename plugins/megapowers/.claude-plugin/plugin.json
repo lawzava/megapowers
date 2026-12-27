@@ -1,11 +1,17 @@
 {
   "name": "megapowers",
+  "displayName": "Megapowers",
   "description": "Find the cause of a bug, verify the last edit and turn notes into decisions. 22 passive skills, no hooks.",
-  "version": "0.63.1",
+  "version": "0.63.2",
   "author": {
     "name": "lawzava"
   },
   "homepage": "https://github.com/lawzava/megapowers",
+  "icon": "./.claude-plugin/icon.svg",
+  "documentationUrl": "https://github.com/lawzava/megapowers/blob/main/docs/install.md",
+  "supportUrl": "https://github.com/lawzava/megapowers/issues",
+  "privacyPolicyUrl": "https://github.com/lawzava/megapowers/blob/main/docs/privacy.md",
+  "termsOfServiceUrl": "https://github.com/lawzava/megapowers/blob/main/docs/terms.md",
   "repository": "https://github.com/lawzava/megapowers",
   "license": "MIT",
   "keywords": [

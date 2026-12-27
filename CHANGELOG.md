@@ -5,6 +5,13 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## 0.63.2 - 2026-12-27
+
+### Changed
+
+- The Claude plugin manifest now includes the `Megapowers` display name, an icon and links to documentation, support, the privacy policy and terms.
+- CI and release checks now test Claude Code 2.1.281 as the minimum version instead of 2.1.257. Earlier versions reject the plugin directory metadata in strict mode.
+
 ## 0.63.1 - 2026-12-27
 
 ### Changed

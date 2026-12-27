@@ -106,7 +106,9 @@ func TestCIContract(t *testing.T) {
 	if strings.Count(ci, "uses: actions/checkout@") != strings.Count(ci, "persist-credentials: false") {
 		t.Error("every CI checkout must disable persisted credentials")
 	}
-	for _, marker := range []string{"@anthropic-ai/claude-code@2.1.257", "go run ./scripts/cmd/maintainer validate", "go run ./evals/cmd/evaltool run-all --json results.jsonl", "go run evals/score.go --strict results.jsonl", "if: always()", "path: results.jsonl"} {
+	const minimumClaude = "@anthropic-ai/claude-code@2.1.281"
+	requireContains(t, read(t, root, ".github/workflows/release.yml"), minimumClaude, "release validator")
+	for _, marker := range []string{minimumClaude, "go run ./scripts/cmd/maintainer validate", "go run ./evals/cmd/evaltool run-all --json results.jsonl", "go run evals/score.go --strict results.jsonl", "if: always()", "path: results.jsonl"} {
 		requireContains(t, ci, marker, "CI contract")
 	}
 }

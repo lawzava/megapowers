@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - profile: minimum
-            claude: '@anthropic-ai/claude-code@2.1.257'
+            claude: '@anthropic-ai/claude-code@2.1.281'
             codex: '@openai/codex@0.152.0'
           - profile: reviewed
             claude: '@anthropic-ai/claude-code@2.1.296'
