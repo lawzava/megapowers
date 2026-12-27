@@ -48,7 +48,7 @@ jobs:
           npm install -g @openai/codex@latest
       - name: Validate Claude marketplace
         run: claude plugin validate --strict .claude-plugin/marketplace.json
-      - name: Validate sole Claude plugin
+      - name: Validate plugins/megapowers
         run: claude plugin validate --strict plugins/megapowers
       - name: Codex install smoke on current stable
         run: go run ./scripts/cmd/maintainer codex-install-smoke
