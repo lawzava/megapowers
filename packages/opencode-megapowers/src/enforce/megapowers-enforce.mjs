@@ -11,12 +11,13 @@ import {
   evaluateStop,
   hasVerificationResultOrGap,
 } from './session-receipt.mjs';
-import { inspectSessionGuards } from './shell-guards.mjs';
+import { inspectForegroundSleep, inspectHookBypass, inspectSessionGuards } from './shell-guards.mjs';
 import {
   baseName,
   gitSubcommand,
   nestedShellScript,
   splitShellSegments,
+  stripGroupDelimiters,
   stripLeadingEnvAndWrappers,
   tokenizeShell,
 } from './shell-parse.mjs';
@@ -105,7 +106,7 @@ function inspectCommandTokens(tokens) {
       return 'git clean -f';
     }
     if (sub === 'branch' && rest.includes('-D')) return 'git branch -D';
-    // git commit hook/signing bypasses are handled by inspectSessionGuards,
+    // git commit hook/signing bypasses are handled by inspectHookBypass,
     // which parses option values (`-m -n`) like shell_guards.go.
   } else if (cmd === 'gh' && args.length >= 2) {
     if (args[0] === 'pr' && ['merge', 'comment', 'close', 'create', 'edit', 'review'].includes(args[1])) {
@@ -161,7 +162,7 @@ function inspectCommandTokens(tokens) {
 function inspectShellCommandDepth(command, depth) {
   if (depth > 4) return '';
   for (const segment of splitShellSegments(command)) {
-    const tokens = stripLeadingEnvAndWrappers(tokenizeShell(segment));
+    const tokens = stripLeadingEnvAndWrappers(stripGroupDelimiters(tokenizeShell(segment)));
     if (tokens.length === 0) continue;
     const inner = nestedShellScript(tokens);
     if (inner !== null) {
@@ -175,6 +176,10 @@ function inspectShellCommandDepth(command, depth) {
   return '';
 }
 
+/**
+ * `options.background` skips the sleep guard for a call the host detaches.
+ * `denyOnly` marks a verdict that ask mode denies instead of prompting.
+ */
 export function inspectShellCommand(command, options = {}) {
   const allowExternal =
     options.allowExternal ??
@@ -184,8 +189,10 @@ export function inspectShellCommand(command, options = {}) {
   }
   // Hook-bypass and foreground-sleep guards run before the allow switch:
   // allowExternal approves external effects only.
-  const guard = inspectSessionGuards(command);
-  if (guard) return { blocked: true, reason: guard };
+  const bypass = inspectHookBypass(command);
+  if (bypass) return { blocked: true, reason: bypass };
+  const sleep = options.background === true ? '' : inspectForegroundSleep(command);
+  if (sleep) return { blocked: true, denyOnly: true, reason: sleep };
   if (allowExternal) return { blocked: false, reason: '' };
   const matched = inspectShellCommandDepth(command, 0);
   if (matched) {
@@ -595,7 +602,7 @@ export function createMegapowersEnforcePlugin(options = {}) {
       }
       if (SHELL_TOOLS.has(tool)) {
         const cmd = args.command || args.cmd || '';
-        const res = inspectShellCommand(cmd, options);
+        const res = inspectShellCommand(cmd, { allowExternal: options.allowExternal, background: args.background });
         if (res.blocked) {
           throw new Error(res.reason);
         }
@@ -780,7 +787,9 @@ function createClassificationCache(opts, { capacity = MAX_CACHE_ENTRIES, ttlMs =
   const prune = () => {
     const now = clock();
     for (const [id, entry] of entries) {
-      if (entry.expires <= now) entries.delete(id);
+      // A cache miss skips the sleep guard, so a denied sleep must outlive the
+      // TTL. forget() or the capacity limit removes it.
+      if (entry.expires <= now && !entry.verdict.denyOnly) entries.delete(id);
     }
   };
   const remember = (event, verdict) => {
@@ -815,8 +824,8 @@ function createClassificationCache(opts, { capacity = MAX_CACHE_ENTRIES, ttlMs =
             reason: `${PLUGIN_ID}: shell command exceeded inspection size limit; manual confirmation required.`,
           };
         } else {
-          const res = inspectShellCommand(cmd, opts);
-          verdict = { kind: 'shell', blocked: res.blocked, oversized: false, reason: res.reason };
+          const res = inspectShellCommand(cmd, { ...opts, background: input.background });
+          verdict = { kind: 'shell', blocked: res.blocked, denyOnly: res.denyOnly === true, oversized: false, reason: res.reason };
         }
       } else if (opts.barGuard && EDIT_TOOLS.has(tool)) {
         verdict = classifyEditInput(input, maxBytes);
@@ -951,13 +960,14 @@ export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOpt
         registrations.push(reg);
       };
 
-      // Oversized payloads ask; blocked verdicts and classification errors follow the mode.
+      // Oversized payloads ask; deny-only verdicts never ask; other blocked
+      // verdicts and classification errors follow the mode.
       const applyVerdict = async (event, verdict) => {
         if (!verdict || (!verdict.oversized && !verdict.blocked)) return;
         if (opts.mode === 'advisory') {
           await publishAdvisory(ctx, event.sessionID, verdict.reason);
         } else {
-          applyPermissionDecision(event, verdict.oversized ? 'ask' : opts.mode, verdict.reason);
+          applyPermissionDecision(event, verdict.oversized ? 'ask' : verdict.denyOnly ? 'block' : opts.mode, verdict.reason);
         }
       };
 
@@ -975,7 +985,8 @@ export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOpt
             await applyVerdict(event, verdict);
             return;
           }
-          // Cache miss fallback: inspect scanner resources.
+          // Cache miss fallback: inspect scanner resources. They carry no loop or
+          // background context, so the sleep guard is skipped.
           const resources =
             typeof event.resources === 'string'
               ? [event.resources]
@@ -986,7 +997,7 @@ export function createMegapowersEnforceV2Plugin(defaultOptions = {}, internalOpt
           if (resources.length > 1) candidates.add(resources.join('\n'));
           for (const r of resources) candidates.add(r);
           for (const cmd of candidates) {
-            const res = inspectShellCommand(cmd, opts);
+            const res = inspectShellCommand(cmd, { ...opts, background: true });
             if (res.blocked) {
               if (opts.mode === 'advisory') {
                 await publishAdvisory(ctx, event.sessionID, res.reason);

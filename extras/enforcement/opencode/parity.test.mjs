@@ -41,7 +41,7 @@ async function runToolGuard(tool, args, allowExternal) {
 async function evaluate(c, t) {
   switch (c.kind) {
     case 'shell':
-      return runToolGuard('bash', { command: c.input.command }, Boolean(c.options?.allow_external));
+      return runToolGuard('bash', { command: c.input.command, background: c.input.background }, Boolean(c.options?.allow_external));
     case 'edit':
       return runToolGuard(String(c.input.tool_name).toLowerCase(), c.input.tool_input, false);
     case 'stop': {

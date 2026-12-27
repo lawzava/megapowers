@@ -35,7 +35,7 @@ If undo keeps the receipt, compare it with `opencode.json`. To uninstall an edit
 
 ## Included capabilities
 
-- **Shell & bypass guards:** blocks unapproved external/destructive shell mutations, hook/signing bypass flags (`--no-verify`, `--no-gpg-sign`, `HUSKY=0`), and foreground `sleep`.
+- **Shell & bypass guards:** blocks unapproved external/destructive shell mutations, hook/signing bypass flags (`--no-verify`, `--no-gpg-sign`, `HUSKY=0`), and foreground `sleep` calls over 5 seconds in total. A long sleep is refused with advice to the agent, never a prompt.
 - **Edit bar-guard:** inspects added code in edits and patches for skipped tests, lint suppressions, and empty error handlers.
 - **Session receipts & advisory turn-end check:** tracks code files modified per session and emits an advisory instruction on `session.idle` when a completion claim lacks a fresh passing test run.
 - **Runaway guard:** stops identical consecutive tool-call loops and repeated failure streaks while allowing subsequent recovery calls.

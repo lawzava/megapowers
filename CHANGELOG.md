@@ -5,6 +5,17 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## Unreleased
+
+### Changed
+
+- The optional shell checks no longer prompt you about `sleep`. A command with more than 5 seconds of foreground sleep is refused with advice to the agent, including in ask mode. Shorter waits pass.
+
+### Fixed
+
+- A `sleep` in a tool call that the harness runs in the background is no longer flagged.
+- External and destructive commands inside `( ... )` or `{ ...; }`, such as `(git push)`, now get the same check as ungrouped ones.
+
 ## 0.63.0 - 2026-12-22
 
 ### Changed

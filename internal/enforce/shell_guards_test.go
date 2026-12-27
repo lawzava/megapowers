@@ -26,6 +26,19 @@ func runPreToolUseShell(t *testing.T, cmd string, extra ...string) (hookResponse
 	return resp, stdout.String()
 }
 
+func TestRunsInBackgroundReadsEachHarnessFlag(t *testing.T) {
+	for _, key := range []string{"run_in_background", "background", "IsDaemon"} {
+		if !runsInBackground(map[string]any{key: true}) {
+			t.Errorf("%s: true not read as background", key)
+		}
+		for _, v := range []any{false, "true", 1.0, nil} {
+			if runsInBackground(map[string]any{key: v}) {
+				t.Errorf("%s: %v read as background", key, v)
+			}
+		}
+	}
+}
+
 func isDenied(resp hookResponse) bool {
 	return resp.Decision == "block" || (resp.HookSpecificOutput != nil && resp.HookSpecificOutput.PermissionDecision == "deny")
 }
@@ -97,29 +110,36 @@ func TestPreToolUseBlocksForegroundSleep(t *testing.T) {
 		cmd   string
 		block bool
 	}{
-		{"bare sleep", "sleep 5", true},
+		{"bare sleep", "sleep 6", true},
 		{"sleep then chain", "sleep 30 && curl http://127.0.0.1:8080/health", true},
 		{"sleep then semicolon", "sleep 10; echo done", true},
-		{"sleep seconds suffix", "sleep 5s", true},
+		{"sleep seconds suffix", "sleep 6s", true},
 		{"sleep minutes suffix", "sleep 1m", true},
-		{"sleep fractional", "sleep 0.5", true},
+		{"sleep fractional over limit", "sleep 5.5", true},
+		{"sleep fractional minutes", "sleep 0.1m", true},
+		{"sleep operands add up", "sleep 3 3", true},
+		{"short sleep at limit", "sleep 5", false},
+		{"short sleep suffix", "sleep 5s", false},
+		{"short sleep fractional", "sleep 0.5", false},
+		{"short sleep then chain", "sleep 2 && curl http://127.0.0.1:8080/health", false},
+		{"short sleep then long sleep", "sleep 1; sleep 60", true},
 		{"sleep variable", "sleep $DELAY", true},
-		{"after cd", "cd /tmp && sleep 2", true},
-		{"timeout wrapper", "timeout 60 sleep 5", true},
-		{"nested bash -c", `bash -c "sleep 5"`, true},
-		{"redirect not background", "sleep 5 2>&1", true},
-		{"subshell group", "(sleep 5)", true},
-		{"brace group", "{ sleep 5; }", true},
-		{"option terminator", "sleep -- 5", true},
+		{"after cd", "cd /tmp && sleep 20", true},
+		{"timeout wrapper", "timeout 60 sleep 50", true},
+		{"nested bash -c", `bash -c "sleep 50"`, true},
+		{"redirect not background", "sleep 50 2>&1", true},
+		{"subshell group", "(sleep 50)", true},
+		{"brace group", "{ sleep 50; }", true},
+		{"option terminator", "sleep -- 50", true},
 		{"option terminator zero", "sleep -- 0", false},
 		{"zero sleep", "sleep 0", false},
 		{"zero seconds", "sleep 0s", false},
-		{"backgrounded", "sleep 5 &", false},
-		{"backgrounded then wait", "sleep 5 & echo started", false},
-		{"backgrounded subshell", "(sleep 5; kill $PID) &", false},
-		{"bounded poll loop", "for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/ && break; sleep 2; done", false},
-		{"echo text", `echo "sleep 5"`, false},
-		{"heredoc body", "cat <<'EOF'\nsleep 5\nEOF\n", false},
+		{"backgrounded", "sleep 50 &", false},
+		{"backgrounded then wait", "sleep 50 & echo started", false},
+		{"backgrounded subshell", "(sleep 50; kill $PID) &", false},
+		{"bounded poll loop", "for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/ && break; sleep 20; done", false},
+		{"echo text", `echo "sleep 50"`, false},
+		{"heredoc body", "cat <<'EOF'\nsleep 50\nEOF\n", false},
 		{"no sleep", "go test ./... 2>&1 | tee /tmp/log", false},
 	}
 	for _, tc := range cases {
@@ -136,9 +156,20 @@ func TestPreToolUseBlocksForegroundSleep(t *testing.T) {
 }
 
 func TestPreToolUseGuardsHonorAskAndAdvisory(t *testing.T) {
-	resp, raw := runPreToolUseShell(t, "sleep 5", "--ask")
-	if resp.Decision != "" || resp.HookSpecificOutput == nil || resp.HookSpecificOutput.PermissionDecision != "ask" {
-		t.Fatalf("expected ask for sleep in --ask mode, got %s", raw)
+	// The agent can fix a long sleep itself, so --ask must not prompt the user.
+	resp, raw := runPreToolUseShell(t, "sleep 60", "--ask")
+	if !isDenied(resp) || resp.HookSpecificOutput == nil || resp.HookSpecificOutput.PermissionDecision != "deny" {
+		t.Fatalf("expected deny for sleep in --ask mode, got %s", raw)
+	}
+	resp, raw = runPreToolUseShell(t, "sleep 60", "--ask", "--advisory")
+	if isDenied(resp) || resp.HookSpecificOutput == nil || !strings.Contains(resp.HookSpecificOutput.AdditionalContext, "foreground sleep") {
+		t.Fatalf("expected advisory context for sleep, got %s", raw)
+	}
+	for _, cmd := range []string{"git commit --no-verify -m x", "sleep 60 & git push --force origin main", "sleep 2; git push --force origin main", "sleep 2; (git push --force origin main)"} {
+		resp, raw = runPreToolUseShell(t, cmd, "--ask")
+		if isDenied(resp) || resp.HookSpecificOutput == nil || resp.HookSpecificOutput.PermissionDecision != "ask" {
+			t.Fatalf("expected ask for %q in --ask mode, got %s", cmd, raw)
+		}
 	}
 	resp, raw = runPreToolUseShell(t, "git commit --no-verify -m x", "--advisory")
 	if resp.Decision != "" || resp.HookSpecificOutput == nil || resp.HookSpecificOutput.PermissionDecision != "" || !strings.Contains(resp.HookSpecificOutput.AdditionalContext, "bypass") {

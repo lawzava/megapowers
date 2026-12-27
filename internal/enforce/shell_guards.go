@@ -2,6 +2,7 @@ package enforce
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -13,9 +14,21 @@ import (
 // disables them: that switch approves external effects, not skipped hooks,
 // unsigned commits, or guessed foreground delays.
 
+// maxForegroundSleepSeconds is the longest total foreground sleep one command
+// may contain.
+const maxForegroundSleepSeconds = 5
+
+// sleepRoundingSlack absorbs float error, so 1.1 + 3.2 + 0.7 counts as 5.
+const sleepRoundingSlack = 1e-9
+
 var (
 	sleepDurationPattern = regexp.MustCompile(`^(\d+(?:\.\d*)?|\.\d+)([smhd]?)$`)
-	hookDisablingEnv     = map[string]bool{"HUSKY=0": true, "LEFTHOOK=0": true, "HUSKY_SKIP_HOOKS=1": true}
+	// A redirection operator with no attached target, such as `>` or `2>>`.
+	redirectOperatorPattern = regexp.MustCompile(`[<>]&?$`)
+	// What may precede a redirection operator without being an operand: nothing,
+	// a file descriptor, or the & of &>.
+	redirectPrefixPattern = regexp.MustCompile(`^(?:\d*|&)$`)
+	hookDisablingEnv      = map[string]bool{"HUSKY=0": true, "LEFTHOOK=0": true, "HUSKY_SKIP_HOOKS=1": true}
 	// Git options whose next token is a value, so a value such as `-m -n`
 	// or `-m "--no-verify"` is not read as a flag.
 	gitValueShortOpts = "mFCctoX"
@@ -46,14 +59,32 @@ type shellContext struct {
 	orRHS, andRHS, pipeline bool
 }
 
-func inspectSessionGuards(command string) string {
+func inspectHookBypass(command string) string {
 	if m := hookBypass(command, 0); m != "" {
 		return fmt.Sprintf("Blocked hook or signing bypass (%s). Rule: never bypass hooks, checks, or commit signing; fix the failing hook or ask the user. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.", m)
 	}
-	if m := foregroundSleep(command, 0); m != "" {
-		return fmt.Sprintf("Blocked foreground sleep (%s). Use bounded event waits or background watchers instead of foreground sleep: poll the event with a bounded loop (sleep inside a loop body is allowed), use a watch command such as `gh run watch`, or background the wait. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.", m)
+	return ""
+}
+
+// inspectForegroundSleep reports a long foreground wait. Callers deny it even
+// with --ask: the agent can fix the command, so the user has nothing to approve.
+func inspectForegroundSleep(command string) string {
+	var total float64
+	if m := foregroundSleep(command, 0, &total); m != "" {
+		return fmt.Sprintf("Blocked foreground sleep (%s). Use bounded event waits or background watchers instead of foreground sleep: poll the event with a bounded loop (sleep inside a loop body is allowed), sleep 5 seconds or less, use a watch command such as `gh run watch`, or run the wait in the background. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.", m)
 	}
 	return ""
+}
+
+// runsInBackground reads the harness flag that detaches the whole tool call:
+// Claude Code run_in_background, OpenCode background, Antigravity IsDaemon.
+func runsInBackground(input map[string]any) bool {
+	for _, key := range []string{"run_in_background", "background", "IsDaemon"} {
+		if input[key] == true {
+			return true
+		}
+	}
+	return false
 }
 
 func preToolUseVerdict(reason string, advisory, ask bool) hookResponse {
@@ -151,7 +182,9 @@ func gitBypassFlag(args []string) string {
 	return ""
 }
 
-func foregroundSleep(command string, depth int) string {
+// foregroundSleep adds each foreground sleep to total, which nested shells
+// share, and returns the sleep that takes it over the limit.
+func foregroundSleep(command string, depth int, total *float64) string {
 	if depth > 4 {
 		return ""
 	}
@@ -176,47 +209,68 @@ func foregroundSleep(command string, depth int) string {
 		if seg.background || loopDepth > 0 {
 			continue
 		}
-		tokens = stripLeadingEnvAndWrappers(tokens)
+		tokens = stripLeadingEnvAndWrappers(stripGroupDelimiters(tokens))
 		if len(tokens) == 0 {
 			continue
 		}
 		if inner, ok := nestedShellScript(tokens); ok {
-			if m := foregroundSleep(inner, depth+1); m != "" {
+			if m := foregroundSleep(inner, depth+1, total); m != "" {
 				return m
 			}
 			continue
 		}
-		if filepath.Base(tokens[0]) == "sleep" && nonZeroSleep(tokens[1:]) {
-			return strings.Join(tokens, " ")
+		if filepath.Base(tokens[0]) == "sleep" {
+			if *total += sleepSeconds(tokens[1:]); *total > maxForegroundSleepSeconds+sleepRoundingSlack {
+				return strings.Join(tokens, " ")
+			}
 		}
 	}
 	return ""
 }
 
-func nonZeroSleep(args []string) bool {
-	nonZero := false
+// sleepSeconds adds up the durations like sleep does. A duration that cannot
+// be read counts as infinite.
+func sleepSeconds(args []string) float64 {
+	total := 0.0
 	operands := false
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if !operands && a == "--" {
 			operands = true // later arguments are durations
 			continue
 		}
 		if !operands && strings.HasPrefix(a, "-") {
-			return false // --help, --version
+			return 0 // --help, --version
 		}
-		if strings.ContainsAny(a, "<>") {
-			continue // redirection such as 2>&1
+		if cut := strings.IndexAny(a, "<>"); cut >= 0 {
+			if redirectOperatorPattern.MatchString(a) {
+				i++ // the target is the next token
+			}
+			a = a[:cut]
+			if redirectPrefixPattern.MatchString(a) {
+				continue // redirection such as 2>&1
+			}
+			// An operand is attached, as in `60s> file`.
 		}
 		m := sleepDurationPattern.FindStringSubmatch(a)
 		if m == nil {
-			nonZero = true // variables, infinity, expressions
-			continue
+			return math.Inf(1) // variables, infinity, expressions
 		}
-		if v, err := strconv.ParseFloat(m[1], 64); err != nil || v != 0 {
-			nonZero = true
+		v, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			return math.Inf(1)
 		}
+		switch m[2] {
+		case "m":
+			v *= 60
+		case "h":
+			v *= 3600
+		case "d":
+			v *= 86400
+		}
+		total += v
 	}
-	return nonZero
+	return total
 }
 
 // splitShellSegmentsDetailed splits a command like splitShellSegments but

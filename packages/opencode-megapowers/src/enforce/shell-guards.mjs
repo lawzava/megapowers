@@ -20,7 +20,17 @@ import {
 } from './shell-parse.mjs';
 
 const MAX_DEPTH = 4;
+// The longest total foreground sleep one command may contain.
+const MAX_FOREGROUND_SLEEP_SECONDS = 5;
+// Absorbs float error, so 1.1 + 3.2 + 0.7 counts as 5.
+const SLEEP_ROUNDING_SLACK = 1e-9;
+const SLEEP_UNIT_SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 };
 const SLEEP_DURATION_PATTERN = /^(\d+(?:\.\d*)?|\.\d+)([smhd]?)$/;
+// A redirection operator with no attached target, such as `>` or `2>>`.
+const REDIRECT_OPERATOR_PATTERN = /[<>]&?$/;
+// What may precede a redirection operator without being an operand: nothing, a
+// file descriptor, or the & of &>.
+const REDIRECT_PREFIX_PATTERN = /^(?:\d*|&)$/;
 const HOOK_DISABLING_ENV = new Set(['HUSKY=0', 'LEFTHOOK=0', 'HUSKY_SKIP_HOOKS=1']);
 // Git options whose next token is a value, so `-m -n` or `-m "--no-verify"`
 // is not read as a flag.
@@ -34,14 +44,27 @@ const LOOP_PREFIX_TOKENS = new Set(['then', 'else', 'elif', 'time', '{', '}', '(
 
 /** Returns a block reason, or '' when the command passes both guards. */
 export function inspectSessionGuards(command) {
+  return inspectHookBypass(command) || inspectForegroundSleep(command);
+}
+
+export function inspectHookBypass(command) {
   if (!command || typeof command !== 'string') return '';
   const bypass = hookBypass(command, 0);
   if (bypass) {
     return `Blocked hook or signing bypass (${bypass}). Rule: never bypass hooks, checks, or commit signing; fix the failing hook or ask the user. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.`;
   }
-  const sleep = foregroundSleep(command, 0);
+  return '';
+}
+
+/**
+ * Reports a long foreground wait. Callers deny it even in ask mode: the agent
+ * can fix the command, so the user has nothing to approve.
+ */
+export function inspectForegroundSleep(command) {
+  if (!command || typeof command !== 'string') return '';
+  const sleep = foregroundSleep(command, 0, { total: 0 });
   if (sleep) {
-    return `Blocked foreground sleep (${sleep}). Use bounded event waits or background watchers instead of foreground sleep: poll the event with a bounded loop (sleep inside a loop body is allowed), use a watch command such as \`gh run watch\`, or background the wait. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.`;
+    return `Blocked foreground sleep (${sleep}). Use bounded event waits or background watchers instead of foreground sleep: poll the event with a bounded loop (sleep inside a loop body is allowed), sleep 5 seconds or less, use a watch command such as \`gh run watch\`, or run the wait in the background. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL does not apply to this rule.`;
   }
   return '';
 }
@@ -105,7 +128,11 @@ function gitBypassFlag(args) {
   return '';
 }
 
-function foregroundSleep(command, depth) {
+/**
+ * Adds each foreground sleep to budget.total, which nested shells share, and
+ * returns the sleep that takes it over the limit.
+ */
+function foregroundSleep(command, depth, budget) {
   if (depth > MAX_DEPTH) return '';
   let loopDepth = 0;
   for (const seg of splitShellSegmentsDetailed(command)) {
@@ -123,34 +150,44 @@ function foregroundSleep(command, depth) {
     if (tokens.length === 0) continue;
     const inner = nestedShellScript(tokens);
     if (inner !== null) {
-      const nested = foregroundSleep(inner, depth + 1);
+      const nested = foregroundSleep(inner, depth + 1, budget);
       if (nested) return nested;
       continue;
     }
-    if (baseName(tokens[0]) === 'sleep' && nonZeroSleep(tokens.slice(1))) return tokens.join(' ');
+    if (baseName(tokens[0]) === 'sleep') {
+      budget.total += sleepSeconds(tokens.slice(1));
+      if (budget.total > MAX_FOREGROUND_SLEEP_SECONDS + SLEEP_ROUNDING_SLACK) return tokens.join(' ');
+    }
   }
   return '';
 }
 
-function nonZeroSleep(args) {
-  let nonZero = false;
+/**
+ * Adds up the durations like sleep does. A duration that cannot be read counts
+ * as infinite.
+ */
+function sleepSeconds(args) {
+  let total = 0;
   let operands = false;
-  for (const a of args) {
+  for (let i = 0; i < args.length; i += 1) {
+    let a = args[i];
     if (!operands && a === '--') {
       operands = true; // later arguments are durations
       continue;
     }
-    if (!operands && a.startsWith('-')) return false; // --help, --version
-    if (a.includes('<') || a.includes('>')) continue; // redirection such as 2>&1
-    const m = SLEEP_DURATION_PATTERN.exec(a);
-    if (!m) {
-      nonZero = true; // variables, infinity, expressions
-      continue;
+    if (!operands && a.startsWith('-')) return 0; // --help, --version
+    const cut = a.search(/[<>]/);
+    if (cut >= 0) {
+      if (REDIRECT_OPERATOR_PATTERN.test(a)) i += 1; // the target is the next token
+      a = a.slice(0, cut);
+      if (REDIRECT_PREFIX_PATTERN.test(a)) continue; // redirection such as 2>&1
+      // An operand is attached, as in `60s> file`.
     }
-    const v = Number.parseFloat(m[1]);
-    if (Number.isNaN(v) || v !== 0) nonZero = true;
+    const m = SLEEP_DURATION_PATTERN.exec(a);
+    if (!m) return Number.POSITIVE_INFINITY; // variables, infinity, expressions
+    total += Number.parseFloat(m[1]) * SLEEP_UNIT_SECONDS[m[2]];
   }
-  return nonZero;
+  return total;
 }
 
 /**

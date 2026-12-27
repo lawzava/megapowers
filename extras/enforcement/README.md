@@ -25,9 +25,14 @@ boundary.
   (also bundled, as in `-anm`), `HUSKY=0`, `LEFTHOOK=0`, `HUSKY_SKIP_HOOKS=1`,
   and `git -c core.hooksPath=...` are blocked. Option values such as
   `git commit -m -n` and quoted text such as `echo "--no-verify"` are not.
-- **Foreground sleep:** a foreground `sleep N` with `N > 0` (also behind
-  `timeout`, `bash -c`, or before `&&`) is blocked. `sleep 0`, `sleep 5 &`, and
-  sleeps inside loop bodies are allowed.
+- **Foreground sleep:** a command whose foreground `sleep` calls add up to more
+  than 5 seconds, or with a duration the guard cannot read such as `$DELAY`, is
+  refused with advice to the agent (also behind `timeout`, `bash -c`, or before
+  `&&`). It never prompts you, even with `--ask` or `mode: "ask"`. Shorter
+  sleeps, `sleep 60 &`, sleeps inside loop bodies, and tool calls the harness
+  runs in the background are allowed. In OpenCode, a permission request with no
+  recorded tool call skips this guard, because its loop and background context
+  is unknown.
 - Both guards run before `MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1`: that switch
   approves external effects only, never bypasses or foreground waits.
 - **Session receipts:** `--mode post-tool-use` records files edited by the
@@ -51,8 +56,8 @@ boundary.
   receipt such as `pnpm test: passed`, `bun test: 12 passed`, or
   `./gradlew test: BUILD SUCCESSFUL`.
 
-Pass `--ask` to `megapowers-enforce` to escalate `PreToolUse` matches to interactive
-confirmation (`permissionDecision: "ask"`, supported by Claude Code) and emit advisory
+Pass `--ask` to `megapowers-enforce` to escalate `PreToolUse` matches, except
+foreground sleeps, to interactive confirmation (`permissionDecision: "ask"`, supported by Claude Code) and emit advisory
 `Stop` context without hard-blocking. Pass `--advisory` for warning context only across
 all hook modes (for Codex CLI hooks, prefer `--advisory` or default blocking unless your
 Codex build supports `permissionDecision: "ask"`). If both `--advisory` and `--ask` are

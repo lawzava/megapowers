@@ -18,6 +18,7 @@ type parityCase struct {
 	Kind  string `json:"kind"`
 	Input struct {
 		Command              string          `json:"command"`
+		Background           bool            `json:"background"`
 		ToolName             string          `json:"tool_name"`
 		ToolInput            map[string]any  `json:"tool_input"`
 		LastAssistantMessage string          `json:"last_assistant_message"`
@@ -92,7 +93,7 @@ func TestParityCorpus(t *testing.T) {
 					allow = "1"
 				}
 				t.Setenv("MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL", allow)
-				input = map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]any{"command": c.Input.Command}}
+				input = map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]any{"command": c.Input.Command, "run_in_background": c.Input.Background}}
 			case "edit":
 				mode = "bar-guard"
 				input = map[string]any{"hook_event_name": "PreToolUse", "tool_name": c.Input.ToolName, "tool_input": c.Input.ToolInput}

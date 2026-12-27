@@ -6,7 +6,7 @@
 //
 //   - pre-tool-use: shell commands are checked for hook or signing bypass
 //     (--no-verify, --no-gpg-sign, git commit -n, HUSKY=0, LEFTHOOK=0,
-//     -c core.hooksPath=) and foreground sleep, then for external or
+//     -c core.hooksPath=) and long foreground sleep, then for external or
 //     destructive effects. MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1 skips only
 //     the external or destructive check. Edit tools run bar-guard.
 //   - post-tool-use: records code files edited by this session and passing
@@ -19,8 +19,9 @@
 //     dirty git files plus a prose receipt.
 //   - post-compact, session-start: emit the factual session anchor.
 //
-// --advisory emits context instead of blocking; --ask asks on PreToolUse and
-// warns without blocking on Stop.
+// --advisory emits context instead of blocking; --ask asks on PreToolUse
+// (a long foreground sleep is denied, not asked) and warns without blocking
+// on Stop.
 package enforce
 
 import (
@@ -303,8 +304,13 @@ func handlePreToolUse(input hookInput, advisory, ask bool) hookResponse {
 	}
 	// Hook-bypass and foreground-sleep guards run before the allow switch:
 	// MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL=1 approves external effects only.
-	if reason := inspectSessionGuards(cmd); reason != "" {
+	if reason := inspectHookBypass(cmd); reason != "" {
 		return preToolUseVerdict(reason, advisory, ask)
+	}
+	if !runsInBackground(input.ToolInput) {
+		if reason := inspectForegroundSleep(cmd); reason != "" {
+			return preToolUseVerdict(reason, advisory, false)
+		}
 	}
 	if os.Getenv("MEGAPOWERS_ENFORCE_ALLOW_EXTERNAL") == "1" {
 		return hookResponse{}
@@ -740,8 +746,7 @@ func inspectShellCommandDepth(command string, depth int) string {
 		return ""
 	}
 	for _, segment := range splitShellSegments(command) {
-		tokens := tokenizeShell(segment)
-		tokens = stripLeadingEnvAndWrappers(tokens)
+		tokens := stripLeadingEnvAndWrappers(stripGroupDelimiters(tokenizeShell(segment)))
 		if len(tokens) == 0 {
 			continue
 		}
@@ -808,7 +813,7 @@ func inspectCommandTokens(tokens []string) string {
 				}
 			}
 		}
-		// Hook and signing bypass flags are checked by inspectSessionGuards.
+		// Hook and signing bypass flags are checked by inspectHookBypass.
 	case "gh":
 		if len(args) >= 2 {
 			switch args[0] {

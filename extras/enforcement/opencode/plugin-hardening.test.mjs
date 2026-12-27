@@ -178,13 +178,75 @@ test('session guards apply in V2 even with allowExternal', async () => {
   const dispose = await createMegapowersEnforceV2Plugin().setup(ctx);
   for (const [id, command, effect] of [
     ['c1', 'git commit --no-verify -m x', 'ask'],
-    ['c2', 'sleep 30', 'ask'],
+    ['c2', 'sleep 30', 'deny'],
     ['c3', 'git push origin main', 'allow'],
   ]) {
     await hooks.get('tool.execute.before')({ id, tool: 'bash', sessionID: 's', messageID: 'm', input: { command } });
     const ev = { action: 'bash', effect: 'allow', sessionID: 's', source: { type: 'tool', id, messageID: 'm' }, resources: [command] };
     await hooks.get('permission.evaluate')(ev);
     assert.equal(ev.effect, effect, command);
+  }
+  await dispose();
+});
+
+test('foreground sleep never prompts: it denies with advice, and background or short waits pass', async () => {
+  for (const [mode, input, effect] of [
+    ['ask', { command: 'sleep 60' }, 'deny'],
+    ['block', { command: 'sleep 60' }, 'deny'],
+    ['advisory', { command: 'sleep 60' }, 'allow'],
+    ['ask', { command: 'sleep 60', background: true }, 'allow'],
+    ['ask', { command: 'sleep 60', background: 'true' }, 'deny'],
+    ['ask', { command: 'sleep 5; echo ok' }, 'allow'],
+    // A background or short wait must not hide an effect that needs approval.
+    ['ask', { command: 'sleep 60; git push --force origin main', background: true }, 'ask'],
+    ['ask', { command: 'sleep 2; git push --force origin main' }, 'ask'],
+    ['ask', { command: 'sleep 2; (git push --force origin main)' }, 'ask'],
+    ['ask', { command: 'sleep 60; git commit --no-verify -m x', background: true }, 'ask'],
+  ]) {
+    const { ctx, hooks, instructions } = mockCtx({ mode });
+    const dispose = await createMegapowersEnforceV2Plugin().setup(ctx);
+    const label = JSON.stringify([mode, input]);
+    await hooks.get('tool.execute.before')({ id: 'c', tool: 'shell', sessionID: 's', messageID: 'm', input });
+    const ev = { action: 'shell', effect: 'allow', sessionID: 's', source: { type: 'tool', id: 'c', messageID: 'm' }, resources: [input.command] };
+    await hooks.get('permission.evaluate')(ev);
+    assert.equal(ev.effect, effect, label);
+    if (effect === 'deny') assert.match(ev.message, /foreground sleep/, label);
+    if (mode === 'advisory') assert.match(instructions[0].value, /foreground sleep/);
+    await dispose();
+  }
+});
+
+test('a denied sleep stays denied past the cache TTL until its call finishes', async () => {
+  let now = 0;
+  const { ctx, hooks } = mockCtx();
+  const dispose = await createMegapowersEnforceV2Plugin({}, { cacheTtlMs: 1000, clock: () => now }).setup(ctx);
+  const call = { id: 'c', tool: 'shell', sessionID: 's', messageID: 'm', input: { command: 'sleep 60' } };
+  const evaluate = async (messageID = 'm') => {
+    const ev = { action: 'shell', effect: 'allow', sessionID: 's', source: { type: 'tool', id: 'c', messageID }, resources: ['sleep 60'] };
+    await hooks.get('permission.evaluate')(ev);
+    return ev.effect;
+  };
+  await hooks.get('tool.execute.before')(call);
+  now = 5000;
+  assert.equal(await evaluate('other'), 'allow', 'another message must not reuse the verdict');
+  assert.equal(await evaluate(), 'deny');
+  await hooks.get('tool.execute.after')(call);
+  assert.equal(await evaluate(), 'allow', 'verdict is forgotten once the call finishes');
+  await dispose();
+});
+
+test('shell cache miss skips the sleep guard because loop and background context is lost', async () => {
+  const { ctx, hooks } = mockCtx();
+  const dispose = await createMegapowersEnforceV2Plugin().setup(ctx);
+  for (const [resources, effect] of [
+    [['test -f ready', 'sleep 10'], 'allow'],
+    [['sleep 60'], 'allow'],
+    [['sleep 60', 'git push --force origin main'], 'ask'],
+    [['sleep 60', 'git commit --no-verify -m x'], 'ask'],
+  ]) {
+    const ev = { action: 'shell', effect: 'allow', sessionID: 's', source: { type: 'tool', id: 'gone', messageID: 'm' }, resources };
+    await hooks.get('permission.evaluate')(ev);
+    assert.equal(ev.effect, effect, JSON.stringify(resources));
   }
   await dispose();
 });

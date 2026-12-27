@@ -27,20 +27,48 @@
 {"id":"bypass-allow-husky-1","kind":"shell","input":{"command":"HUSKY=1 git commit -m wip"},"options":{"allow_external":false},"expected":{"blocked":false}}
 {"id":"bypass-subshell-no-verify","kind":"shell","input":{"command":"(git commit --no-verify -m x)"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"hook or signing bypass"}}
 {"id":"bypass-brace-group-commit-n","kind":"shell","input":{"command":"{ git commit -n -m x; }"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"hook or signing bypass"}}
-{"id":"sleep-5","kind":"shell","input":{"command":"sleep 5"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-5s","kind":"shell","input":{"command":"sleep 5s"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-6","kind":"shell","input":{"command":"sleep 6"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-6s","kind":"shell","input":{"command":"sleep 6s"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-1m","kind":"shell","input":{"command":"sleep 1m"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-timeout-wrapper","kind":"shell","input":{"command":"timeout 60 sleep 5"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-nested-bash-c","kind":"shell","input":{"command":"bash -c \"sleep 5\""},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-then-echo","kind":"shell","input":{"command":"sleep 5 && echo hi"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-allow-external-still-blocked","kind":"shell","input":{"command":"sleep 5"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-timeout-wrapper","kind":"shell","input":{"command":"timeout 60 sleep 50"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-nested-bash-c","kind":"shell","input":{"command":"bash -c \"sleep 50\""},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-then-echo","kind":"shell","input":{"command":"sleep 50 && echo hi"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-external-still-blocked","kind":"shell","input":{"command":"sleep 50"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-allow-zero","kind":"shell","input":{"command":"sleep 0"},"options":{"allow_external":false},"expected":{"blocked":false}}
 {"id":"sleep-allow-zero-s","kind":"shell","input":{"command":"sleep 0s"},"options":{"allow_external":false},"expected":{"blocked":false}}
-{"id":"sleep-allow-background","kind":"shell","input":{"command":"sleep 5 &"},"options":{"allow_external":false},"expected":{"blocked":false}}
-{"id":"sleep-allow-loop-body","kind":"shell","input":{"command":"for i in 1 2; do sleep 1; done"},"options":{"allow_external":false},"expected":{"blocked":false}}
-{"id":"sleep-subshell","kind":"shell","input":{"command":"(sleep 5)"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
-{"id":"sleep-double-dash-5","kind":"shell","input":{"command":"sleep -- 5"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-background","kind":"shell","input":{"command":"sleep 50 &"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-loop-body","kind":"shell","input":{"command":"for i in 1 2; do sleep 10; done"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-5","kind":"shell","input":{"command":"sleep 5"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-short-chain","kind":"shell","input":{"command":"sleep 0.5 && echo hi"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-operands-add-up","kind":"shell","input":{"command":"sleep 3 3"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-variable","kind":"shell","input":{"command":"sleep $DELAY"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-background-call","kind":"shell","input":{"command":"sleep 60; echo done","background":true},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-background-call-external","kind":"shell","input":{"command":"sleep 60; git push --force origin main","background":true},"options":{"allow_external":false},"expected":{"blocked":true,"category":"external or destructive"}}
+{"id":"sleep-background-call-bypass","kind":"shell","input":{"command":"sleep 60; git commit --no-verify -m x","background":true},"options":{"allow_external":true},"expected":{"blocked":true,"category":"bypass"}}
+{"id":"sleep-subshell","kind":"shell","input":{"command":"(sleep 50)"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-double-dash-50","kind":"shell","input":{"command":"sleep -- 50"},"options":{"allow_external":true},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-allow-double-dash-0","kind":"shell","input":{"command":"sleep -- 0"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-sequence-over-limit","kind":"shell","input":{"command":"sleep 3; sleep 3"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-sequence-at-limit","kind":"shell","input":{"command":"sleep 2; echo hi; sleep 3"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-sequence-nested","kind":"shell","input":{"command":"sleep 3 && bash -c \"sleep 3\""},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-sequence-background","kind":"shell","input":{"command":"sleep 3; sleep 60 & echo hi"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-redirect-separate-target","kind":"shell","input":{"command":"sleep 2 > /dev/null 2>&1"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-redirect-attached-target","kind":"shell","input":{"command":"sleep 2 >/dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-redirect-long","kind":"shell","input":{"command":"sleep 60 > /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-redirect-then-duration","kind":"shell","input":{"command":"sleep > /dev/null 60"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-redirect-attached-to-duration","kind":"shell","input":{"command":"sleep 60s> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-redirect-attached-both-sides","kind":"shell","input":{"command":"sleep 60s>/dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-redirect-attached-to-variable","kind":"shell","input":{"command":"sleep $DELAY> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-redirect-attached-to-short","kind":"shell","input":{"command":"sleep 2s> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-redirect-fd","kind":"shell","input":{"command":"sleep 2 2> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-redirect-both-streams","kind":"shell","input":{"command":"sleep 60 &> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-allow-redirect-both-streams","kind":"shell","input":{"command":"sleep 2 &> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-fractional-sequence-at-limit","kind":"shell","input":{"command":"sleep 1.1; sleep 3.2; sleep 0.7"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-fractional-sequence-over-limit","kind":"shell","input":{"command":"sleep 1.1; sleep 3.2; sleep 0.71"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-negated","kind":"shell","input":{"command":"! sleep 60"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"external-grouped-after-short-sleep","kind":"shell","input":{"command":"sleep 2; (git push --force origin main)"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"external or destructive"}}
+{"id":"external-brace-group","kind":"shell","input":{"command":"{ git reset --hard; }"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"external or destructive"}}
+{"id":"external-allow-grouped-read","kind":"shell","input":{"command":"(cd sub && git status)"},"options":{"allow_external":false},"expected":{"blocked":false}}
 {"id":"edit-go-t-skip","kind":"edit","input":{"tool_name":"Edit","tool_input":{"file_path":"app_test.go","old_string":"\tassert(t)","new_string":"\tt.Skip(\"flaky\")"}},"options":{},"expected":{"blocked":true,"category":"skipped or focused test"}}
 {"id":"edit-js-it-skip","kind":"edit","input":{"tool_name":"Write","tool_input":{"file_path":"app.test.js","content":"it.skip('works', () => {\n  expect(run()).toBe(1);\n});\n"}},"options":{},"expected":{"blocked":true,"category":"skipped or focused test"}}
 {"id":"edit-pytest-mark-skip","kind":"edit","input":{"tool_name":"Write","tool_input":{"file_path":"test_app.py","content":"import pytest\n\n@pytest.mark.skip(reason=\"later\")\ndef test_app():\n    assert run() == 1\n"}},"options":{},"expected":{"blocked":true,"category":"skipped or focused test"}}
