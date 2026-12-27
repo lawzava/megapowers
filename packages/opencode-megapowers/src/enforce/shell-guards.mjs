@@ -181,7 +181,8 @@ function sleepSeconds(args) {
       if (REDIRECT_OPERATOR_PATTERN.test(a)) i += 1; // the target is the next token
       a = a.slice(0, cut);
       if (REDIRECT_PREFIX_PATTERN.test(a)) continue; // redirection such as 2>&1
-      // An operand is attached, as in `60s> file`.
+      // An operand is attached, as in `60s> file` or `60&> file`.
+      a = a.replace(/&$/, '');
     }
     const m = SLEEP_DURATION_PATTERN.exec(a);
     if (!m) return Number.POSITIVE_INFINITY; // variables, infinity, expressions
