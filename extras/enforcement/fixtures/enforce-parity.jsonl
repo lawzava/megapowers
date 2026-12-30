@@ -63,6 +63,12 @@
 {"id":"sleep-allow-redirect-fd","kind":"shell","input":{"command":"sleep 2 2> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
 {"id":"sleep-redirect-both-streams","kind":"shell","input":{"command":"sleep 60 &> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-allow-redirect-both-streams","kind":"shell","input":{"command":"sleep 2 &> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-both-streams-attached","kind":"shell","input":{"command":"sleep 2&>/dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-both-streams-attached-suffix","kind":"shell","input":{"command":"sleep 2s&> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-allow-both-streams-attached-append","kind":"shell","input":{"command":"sleep 2&>>run.log"},"options":{"allow_external":false},"expected":{"blocked":false}}
+{"id":"sleep-both-streams-attached-long","kind":"shell","input":{"command":"sleep 60&>/dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-both-streams-attached-long-separate-target","kind":"shell","input":{"command":"sleep 60&> /dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
+{"id":"sleep-both-streams-attached-variable","kind":"shell","input":{"command":"sleep $DELAY&>/dev/null"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-allow-fractional-sequence-at-limit","kind":"shell","input":{"command":"sleep 1.1; sleep 3.2; sleep 0.7"},"options":{"allow_external":false},"expected":{"blocked":false}}
 {"id":"sleep-fractional-sequence-over-limit","kind":"shell","input":{"command":"sleep 1.1; sleep 3.2; sleep 0.71"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}
 {"id":"sleep-negated","kind":"shell","input":{"command":"! sleep 60"},"options":{"allow_external":false},"expected":{"blocked":true,"category":"foreground sleep"}}

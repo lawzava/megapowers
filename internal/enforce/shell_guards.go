@@ -250,7 +250,8 @@ func sleepSeconds(args []string) float64 {
 			if redirectPrefixPattern.MatchString(a) {
 				continue // redirection such as 2>&1
 			}
-			// An operand is attached, as in `60s> file`.
+			// An operand is attached, as in `60s> file` or `60&> file`.
+			a = strings.TrimSuffix(a, "&")
 		}
 		m := sleepDurationPattern.FindStringSubmatch(a)
 		if m == nil {

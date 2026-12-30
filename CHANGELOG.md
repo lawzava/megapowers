@@ -5,6 +5,12 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
+## Unreleased
+
+### Fixed
+
+- A short `sleep` with `&>` attached to its duration, such as `sleep 2&>/dev/null`, is no longer refused.
+
 ## 0.63.2 - 2026-12-27
 
 ### Changed
