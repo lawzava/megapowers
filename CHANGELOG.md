@@ -5,11 +5,12 @@ manifest (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`) matches
 the repo release. Format: [Keep a Changelog](https://keepachangelog.com),
 semver.
 
-## Unreleased
+## 0.63.3 - 2026-12-30
 
 ### Fixed
 
 - A short `sleep` with `&>` attached to its duration, such as `sleep 2&>/dev/null`, is no longer refused.
+- Removed the unsupported `background=true` from two OpenCode 2.7 dispatch examples. OpenCode already runs both calls in the background (#78).
 
 ## 0.63.2 - 2026-12-27
 

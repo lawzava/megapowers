@@ -2,7 +2,7 @@
   "name": "megapowers",
   "displayName": "Megapowers",
   "description": "Find the cause of a bug, verify the last edit and turn notes into decisions. 22 passive skills, no hooks.",
-  "version": "0.63.2",
+  "version": "0.63.3",
   "author": {
     "name": "lawzava"
   },
