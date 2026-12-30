@@ -32,8 +32,8 @@ b = Agent(prompt="bounded brief B")
 OpenCode v2:
 
 ```text
-a = subagent(agent="<configured-role>", description="lane A", prompt="bounded brief A", background=true)
-b = subagent(agent="<configured-role>", description="lane B", prompt="bounded brief B", background=true)
+a = subagent(agent="<configured-role>", description="lane A", prompt="bounded brief A")
+b = subagent(agent="<configured-role>", description="lane B", prompt="bounded brief B")
 # Continue independent lead work; collect terminal notifications for a and b.
 ```
 
