@@ -1,0 +1,8 @@
+{
+  "id": "megapowers-paseo",
+  "name": "Megapowers Factory for Paseo",
+  "description": "Track goals, decisions and evidence on this host. Inspect active Paseo sessions and requests across connected hosts.",
+  "requirements": {
+    "paseo": ">=0.23.2"
+  }
+}
